@@ -1,5 +1,6 @@
-<script>
+<script data-primo="12.2">
     'use strict';
+    const VERSAO = '11.2';
 
     /* =====================================================================
        0. CONJUNTO DE ÍCONES SVG INLINE (CONSISTENTES E LEVES)
@@ -92,7 +93,103 @@
     }
 
     /** Executa função de Codigo.gs retornando Promise e tratando AUTH_REQUIRED */
+    /* =====================================================================
+       2b. FILA DE GRAVAÇÃO: a tela muda na hora; o servidor recebe em segundo plano.
+       O que ainda não foi gravado fica também neste navegador, para não se perder ao fechar a aba.
+    ===================================================================== */
+    const ACTIONS = {};
+    const ACTION_NAMES = new Set(['cancelJob', 'deleteQuestionWithConfirm', 'moveEditFig', 'moveExamItem', 'openPageInspector', 'openQuestionEditor', 'openQuestionRecrop', 'openRecortador', 'recAutoNow', 'recDismiss', 'recFilter', 'recReview', 'recToggleAuto', 'removeEditFig', 'removeExamItem', 'removeJob', 'resetAllFilters', 'retryJob', 'setEditFigRole', 'setPager', 'srvArchive', 'srvCancel', 'srvDelete', 'srvResolveFigures', 'srvRetry', 'srvToggleArch', 'startJobAi', 'switchTab', 'toggleInExam', 'toggleJobPage', 'toggleJobThumbs', 'toggleQuestionStatus', 'zoomEditFig', 'zoomQuestionFig']); // funções que os botões podem chamar
+    const FILA_RE = /^api(GetWorkspaceData|Recortes|SaveQuestion|UpdateQuestion|UpdateSubjects|UpdateFigure|MarkFig|Dismiss|AddFig|ReplaceFig|Delete|AddQuestions|Apply|ImportResolve|ImportPending|ImportReread|LinkSource|Sol|Agent|Latex|Merge|Restore|Reset|Backup|AutoBackup|Trash|Lixeira)/;
+    /** 'sol' = figuras da solução; 'q' = as da questão (enunciado, itens e alternativas). */
+    const naParte = (f, p) => (p === 'sol') === (f.papel === 'solucao');
+    /* figs(..., manter): true = só mudou tamanho ou posição; 'q' ou 'sol' = confirma só essa parte; false = confirma tudo */
+    const Fila = {
+      l: [], ids: new Map(), ativos: 0, espera: [], lixo: 0, aviso: 0,
+      id: (x) => Fila.ids.get(x) || x,
+      /** Troca identificadores provisórios de figura pelos definitivos. */
+      troca(o) { if (!this.ids.size) return o; const s = JSON.stringify(o); return s && s.includes('tmp_') ? JSON.parse(s.replace(/tmp_[\w-]+/g, (t) => this.id(t))) : o; },
+      nova(data) { const t = `tmp_${uid()}${Math.random().toString(36).slice(2, 7)}`; state.figCache.set(t, data); return t; },
+      doQ: (qid) => Fila.l.filter((o) => o.qid === qid),
+      estado(qid) { const l = this.doQ(qid); return !l.length ? '' : l.some((o) => o.parado) ? 'erro' : 'salvando'; },
+      figs(qid, figs, img = {}, manter = false) {
+        const u = this.doQ(qid).filter((o) => !o.on && !o.parado).pop();
+        if (u && u.tipo === 'figs') { u.figs = figs; Object.assign(u.img, img); u.manter = u.manter === manter ? manter : u.manter === true ? manter : manter === true ? u.manter : false; this.local(u); this.mexeu(); }
+        else this.poe({ tipo: 'figs', qid, figs, img, manter });
+      },
+      questao(q, img = {}) { const u = this.doQ(q.id).filter((o) => !o.on && !o.parado).pop(); if (u && u.tipo === 'q') { u.q = q; Object.assign(u.img, img); this.local(u); this.mexeu(); } else this.poe({ tipo: 'q', qid: q.id, q, img }); },
+      poe(op) { Object.assign(op, { n: 0, em: Date.now() }); this.l.push(op); this.local(op); this.mexeu(); },
+      mexeu() { state.mudou = (state.mudou || 0) + 1; this.guarda(); this.mostra(); setTimeout(() => this.roda()); },
+      /** Mostra a mudança na tela, antes do servidor. */
+      local(op) {
+        Object.entries(op.img || {}).forEach(([t, d]) => { if (!state.figCache.has(t)) state.figCache.set(t, d); });
+        const i = state.questions.findIndex((q) => q.id === op.qid);
+        if (op.tipo === 'q') { const v = i >= 0 ? state.questions[i] : { criadoPor: state.user?.email || '', createdAt: Date.now(), tambem: [], figPendentes: null }, n = { ...v, ...op.q, updatedAt: Date.now() }; if (i >= 0) state.questions[i] = n; else state.questions.unshift(n); return; }
+        if (i < 0) return; const q = state.questions[i] = { ...state.questions[i], figuras: op.figs.map((f) => ({ ...f, fileId: this.id(f.fileId), auto: op.manter === true || (op.manter && !naParte(f, op.manter)) ? Boolean(f.auto) : false })) };
+        if (op.manter !== true && q.figPendentes) { const l = op.manter ? q.figPendentes.lista.filter((f) => !naParte(f, op.manter)) : []; if (l.length) q.figPendentes = { ...q.figPendentes, lista: l }; else { if (q.figPendentes.statusAntes) q.status = q.figPendentes.statusAntes; q.figPendentes = null; } }
+      },
+      reaplica() { this.l.forEach((o) => this.local(o)); },
+      guarda() { const k = state.user?.email; if (k) WsCache.gravar(`fila:${k}`, this.l.map(({ on, ...o }) => ({ ...o, parado: false, n: 0 }))); },
+      async retoma() { if (this.l.length) { this.reaplica(); this.l.forEach((o) => { o.parado = false; o.n = 0; }); this.roda(); return; } const l = await WsCache.ler(`fila:${state.user?.email}`); if (!Array.isArray(l) || !l.length) return; this.l = l; this.reaplica(); renderBank(); this.mostra(); this.roda(); },
+      roda() {
+        const usados = new Set(this.l.filter((o) => o.on || o.parado || (o.ate || 0) > Date.now()).map((o) => o.qid));
+        for (const o of this.l) { if (this.ativos >= 3) break; if (usados.has(o.qid)) continue; usados.add(o.qid); o.on = true; this.ativos++; this.envia(o); }
+      },
+      async envia(o) {
+        try {
+          const saved = await this.manda(o); this.l.splice(this.l.indexOf(o), 1);
+          if (!this.doQ(o.qid).length) mergeQuestion(saved, true); else this.reaplica();
+          state.examEdits = this.troca(state.examEdits || {}); state.questions.forEach((q) => { if (qFigs(q).some((f) => String(f.fileId).startsWith('tmp_'))) q.figuras = this.troca(q.figuras); });
+          if (typeof St !== 'undefined' && St.on) { St.figs.forEach((f) => { f.fileId = this.id(f.fileId); }); if (St.q?.id === o.qid) { St.q = state.questions.find((q) => q.id === o.qid) || St.q; } }
+          (state.editFigs || []).forEach((f) => { if (f.fileId) f.fileId = this.id(f.fileId); });
+          if (Object.keys(o.img || {}).length && document.getElementById('view-banco')?.classList.contains('active')) renderBank();
+        } catch (e) {
+          o.n++; const fim = /não encontrada|exclu[ií]da|permiss|perfil|Informe o enunciado|Sessão expirada/i.test(e.message);
+          if (fim || o.n > 4) { o.parado = true; o.erro = e.message; if (Date.now() - this.aviso > 15000) { this.aviso = Date.now(); toast(`Uma mudança ainda não foi gravada: ${e.message} Ela continua guardada neste navegador.`, 'err', 9000); } }
+          else { const t = [0, 2000, 6000, 15000, 30000][o.n]; o.ate = Date.now() + t; setTimeout(() => this.roda(), t + 20); }
+        }
+        o.on = false; this.ativos--; this.guarda(); this.mostra(); this.roda(); this.avisa();
+      },
+      /** Uma imagem nova vai junto; duas ou mais sobem ao mesmo tempo e depois a questão é gravada. */
+      async manda(o) {
+        const base = o.tipo === 'q' ? o.q.figuras : o.figs, novas = base.filter((f) => String(this.id(f.fileId)).startsWith('tmp_')), dado = (f) => o.img[f.fileId] || state.figCache.get(f.fileId), ref = state.questions.find((q) => q.id === o.qid) || o.q || {};
+        if (novas.length > 1) await mapPool(novas, 5, async (f) => { const real = await callServerJa('apiUpFigura', state.token, { id: o.qid, fonte: ref.fonte, ano: ref.ano, nivel: ref.nivel, numero: ref.numero }, { papel: f.papel, ref: f.ref, ordem: f.ordem, dataUrl: dado(f) }); this.fixa(f.fileId, real, dado(f)); });
+        const pay = base.map((f, i) => { const { fileId, dataUrl, ...r } = f, id = this.id(fileId); r.ordem = i + 1; return String(id).startsWith('tmp_') ? { ...r, dataUrl: dado(f), _t: fileId } : { ...r, fileId: id }; }), env = pay.map(({ _t, ...f }) => f);
+        const faltou = pay.find((f) => f._t && !f.dataUrl); if (faltou) throw new Error('A imagem de um recorte não foi encontrada neste navegador (não encontrada). Recorte de novo.');
+        const saved = o.tipo === 'q' ? await callServerJa('apiSaveQuestion', state.token, { ...o.q, figuras: env }) : await callServerJa('apiSyncFigures', state.token, o.qid, env, o.manter);
+        pay.forEach((f, i) => { if (f._t && saved.figuras[i]) this.fixa(f._t, saved.figuras[i].fileId, f.dataUrl); }); return saved;
+      },
+      fixa(t, real, data) { this.ids.set(t, real); state.figCache.set(real, data); FigStore.por({ [real]: data }); },
+      parada() { return !this.ativos && this.l.every((o) => o.parado); },
+      /** Espera a fila esvaziar (ou parar num erro). */
+      limpa() { return this.parada() ? Promise.resolve() : new Promise((ok) => { this.espera.push(ok); this.roda(); }); },
+      avisa() {
+        if (typeof stFoot === 'function' && St.on) stFoot();
+        if (!this.parada()) return; this.espera.splice(0).forEach((f) => f()); if (this.l.length) return;
+        clearTimeout(this.lixo); this.lixo = setTimeout(() => { if (!this.l.length) { callServerJa('apiDepois', state.token).catch(() => {}); if (state.rec.sujo && !St.on) { state.rec.sujo = false; loadRecortes(); } } }, 2500);
+      },
+      mostra() {
+        clearTimeout(this.tm); const el = document.getElementById('filaPill'); if (!el) return; const ruins = this.l.filter((o) => o.parado), n = new Set(this.l.map((o) => o.qid)).size;
+        if (!n) { el.className = ''; el.innerHTML = ''; return; }
+        const pinta = () => { el.className = `on ${ruins.length ? 'err' : ''}`; el.innerHTML = ruins.length ? `<span>${plural(ruins.length, 'mudança não gravada', 'mudanças não gravadas')}</span><button type="button" class="btn btn-xs" data-act="filaTenta">Tentar de novo</button><button type="button" class="btn btn-xs btn-soft" data-act="filaDescarta">Descartar</button>` : `<span>Gravando ${plural(n, 'questão', 'questões')}</span>`; };
+        if (el.className.startsWith('on') || ruins.length) pinta(); else this.tm = setTimeout(() => { if (this.l.length) pinta(); }, 900);
+      }
+    };
+    ACTIONS.filaTenta = () => { Fila.l.forEach((o) => { o.parado = false; o.n = 0; o.ate = 0; }); Fila.mostra(); Fila.roda(); };
+    ACTIONS.filaDescarta = async () => { if (!await askConfirm({ title: 'Descartar as mudanças', message: 'As questões voltam a ficar como estão no servidor.', confirmLabel: 'Descartar', danger: true })) return; Fila.l = Fila.l.filter((o) => !o.parado); Fila.guarda(); Fila.mostra(); Fila.avisa(); try { await refreshQuestionsFromServer(); } catch (e) { toast(e.message, 'err'); } };
+    window.addEventListener('beforeunload', (e) => { if (Fila.l.length) { e.preventDefault(); e.returnValue = ''; } });
+
+    /** Figuras já vistas ficam neste navegador: na próxima vez não são baixadas de novo. */
+    const FigStore = {
+      async ler(ids) { const o = {}; try { const d = await WsCache.abrir(); await new Promise((ok) => { const t = d.transaction('ws', 'readonly'), s = t.objectStore('ws'); ids.forEach((i) => { const r = s.get(`fig:${i}`); r.onsuccess = () => { if (r.result) o[i] = r.result; }; }); t.oncomplete = ok; t.onerror = ok; t.onabort = ok; setTimeout(ok, 3000); }); } catch (e) { /* sem cópia local */ } return o; },
+      async por(m) { try { await WsCache.op('readwrite', (s) => { Object.entries(m).forEach(([k, v]) => { if (v) s.put(v, `fig:${k}`); }); }); } catch (e) { /* sem espaço: segue sem cópia */ } }
+    };
+
+    /** Leituras e gravações de questões esperam a fila, para nunca verem dado velho. */
     function callServer(fnName, ...args) {
+      if (Fila.l.length && FILA_RE.test(fnName)) return Fila.limpa().then(() => callServerJa(fnName, ...Fila.troca(args)));
+      return callServerJa(fnName, ...(Fila.ids.size && FILA_RE.test(fnName) ? Fila.troca(args) : args));
+    }
+    function callServerJa(fnName, ...args) {
       return new Promise((resolve, reject) => {
         if (typeof google === 'undefined' || !google.script || !google.script.run) {
           reject(new Error('Este frontend deve rodar publicado no Google Apps Script.'));
@@ -229,8 +326,8 @@
         return this.promise;
       },
       /** Divide em trechos de texto e de fórmula. "R$ 10,00" é dinheiro, não fórmula. */
-      tokens(text) {
-        const s = String(text ?? ''), out = [];
+      tokens(text, cru) {
+        let s = String(text ?? ''); const out = []; if (!cru && s.includes('\\') && !s.includes('$')) s = texSolto(s);
         const re = /\\\$|(?:R|US|A|C)\$(?=\s*\d)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$((?:\\.|[^$\\\n]|\n(?!\n))+?)\$/g;
         let last = 0, m;
         const push = (v) => { if (!v) return; const p = out[out.length - 1]; if (p && p.t === 'text') p.v += v; else out.push({ t: 'text', v }); };
@@ -319,10 +416,8 @@
         if (s === null && j === null) break;
         args.push(s !== null ? (s === '@value' ? el.value : s) : (j === '@checked' ? el.checked : JSON.parse(j)));
       }
-      fn(...args);
+      try { const r = fn(...args); if (r && typeof r.catch === 'function') r.catch((e) => anotaErro(e, name)); } catch (e) { anotaErro(e, name); }
     }
-    const ACTIONS = {};
-    const ACTION_NAMES = new Set(['cancelJob', 'deleteQuestionWithConfirm', 'moveEditFig', 'moveExamItem', 'openPageInspector', 'openQuestionEditor', 'openQuestionRecrop', 'openRecortador', 'recAutoNow', 'recDismiss', 'recFilter', 'recReview', 'recToggleAuto', 'removeEditFig', 'removeExamItem', 'removeJob', 'resetAllFilters', 'retryJob', 'setEditFigRole', 'setPager', 'srvArchive', 'srvCancel', 'srvDelete', 'srvResolveFigures', 'srvRetry', 'srvToggleArch', 'startJobAi', 'switchTab', 'toggleInExam', 'toggleJobPage', 'toggleJobThumbs', 'toggleQuestionStatus', 'zoomEditFig', 'zoomQuestionFig']); // funções que os botões podem chamar
     document.addEventListener('click', (e) => { const el = e.target.closest('button.btn'); state.clique = el ? { el, t: performance.now() } : null; }, true);
     document.addEventListener('click', (e) => {
       const el = e.target.closest('[data-act]');
@@ -382,23 +477,23 @@
     /* =====================================================================
        3. NAVEGAÇÃO, AUTENTICAÇÃO E CONTROLE DE PAPÉIS
     ===================================================================== */
-    const GRUPO = { simulado: 'simulados', cartoes: 'simulados', solucoes: 'banco', revisor: 'banco', recortes: 'importar', usuarios: 'config' };
+    const GRUPO = { completar: 'banco', simulado: 'simulados', cartoes: 'simulados', solucoes: 'banco', revisor: 'banco', recortes: 'importar', usuarios: 'config' };
     document.addEventListener('input', (e) => { const k = e.target.dataset?.live; if (k && ACTIONS[k]) ACTIONS[k](e.target.value); });
     function switchTab(tabName) {
       if ((tabName === 'usuarios' || tabName === 'config') && !isAdmin()) return;
-      if ((tabName === 'importar' || tabName === 'recortes' || tabName === 'revisor' || tabName === 'resultados' || tabName === 'turmas') && !canEdit()) tabName = 'banco';
+      if ((tabName === 'importar' || tabName === 'recortes' || tabName === 'revisor' || tabName === 'resultados' || tabName === 'turmas' || tabName === 'completar') && !canEdit()) tabName = 'banco';
 
       document.querySelectorAll('.tab-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.tab === (GRUPO[tabName] || tabName));
       });
-      document.querySelectorAll('.subnav').forEach((n) => { n.classList.toggle('on', n.dataset.g === (GRUPO[tabName] || tabName)); n.querySelectorAll('button').forEach((b) => { const on = b.dataset.t === tabName; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); });
+      document.querySelectorAll('.subnav').forEach((n) => { n.classList.toggle('on', n.dataset.g === (GRUPO[tabName] || tabName)); n.querySelectorAll('button').forEach((b) => { const on = b.dataset.t === (tabName === 'recortes' && state.rec.tipo === 'sol' ? 'recortes-sol' : tabName); b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); });
       document.querySelectorAll('.view').forEach((v) => {
         v.classList.toggle('active', v.id === `view-${tabName}`);
       });
 
       const nav = document.getElementById('mainNav'); nav.classList.remove('more');
       document.getElementById('btnMore').classList.toggle('active', Boolean(nav.querySelector('.tab-btn.sec.active')));
-      window.scrollTo(0, 0); renderDock();
+      window.scrollTo(0, 0); renderDock(); if (state.loaded) safeStorageSet('sessionStorage', 'primo_tela', tabName);
       if (tabName === 'inicio') renderHome();
       if (tabName === 'simulados') renderSims();
       if (tabName === 'solucoes') renderSolucoes();
@@ -408,7 +503,8 @@
       else if (tabName === 'revisor') loadAgent();
       else if (tabName === 'cartoes') renderCards();
       else if (tabName === 'resultados') renderResultados();
-      else if (tabName === 'turmas') renderTurmas();
+      else if (tabName === 'turmas') { Clube.sel = ''; renderTurmas(); loadFreq(); }
+      else if (tabName === 'completar') { renderCompletar(); cpFaxina(); if (!state.srvJobs.length) loadServerImports().then(cpVivo); }
       else if (tabName === 'usuarios') renderUsersTable();
       else if (tabName === 'config') { syncConfigForm(); renderAppIdForm(); loadBackups(); }
     }
@@ -453,7 +549,7 @@
       try {
         const chave = state.user.email, pinta = (ws) => {
           state.questions = ws.questions || []; state.simulados = ws.simulados || []; state.settings = { ...state.settings, ...(ws.settings || {}) };
-          if (ws.users) state.users = ws.users; state.turmas = ws.turmas || state.turmas || []; if (ws.sheetUrl) state.sheetUrl = ws.sheetUrl;
+          if (ws.users) state.users = ws.users; state.turmas = ws.turmas || state.turmas || []; if (ws.sheetUrl) state.sheetUrl = ws.sheetUrl; Fila.reaplica();
         };
         const copia = await WsCache.ler(chave), guarda = (w) => WsCache.gravar(chave, { questions: w.questions, simulados: w.simulados, settings: w.settings });
         let ws = copia;
@@ -470,10 +566,10 @@
             }
           })().catch((e) => toast(`Mostrando a cópia deste navegador. Não consegui atualizar: ${e.message}`, 'warn', 7000));
         } else { ws = await callServer('apiGetWorkspaceData', state.token); pinta(ws); guarda(ws); }
-        renderTurmaSelect(); loadResultados(); if (isAdmin()) setTimeout(() => callServer('apiAutoBackup', state.token).then((r) => { if (r.feito) toast('Backup completo da semana salvo no Drive.', 'ok'); }).catch((e) => console.warn('Backup automático:', e)), 20000);
+        Fila.retoma(); if (canEdit()) setTimeout(() => Retoma.volta(), 1500); renderTurmaSelect(); loadResultados(); if (isAdmin()) setTimeout(() => callServer('apiAutoBackup', state.token).then((r) => { if (r.feito) toast('Backup completo da semana salvo no Drive.', 'ok'); }).catch((e) => console.warn('Backup automático:', e)), 20000);
         loadServerImports().then(() => {
           const pend = state.srvJobs.reduce((a, j) => a + (j.figPend || 0), 0);
-          if (pend) toast(`Há ${pend} figura(s) aguardando recorte. ${getAutoCrop() ? 'O recorte automático começou; revise em Importar > Recortar figuras.' : 'Abra a aba Recortes.'}`, 'info', 8000);
+          if (pend) toast(`Há ${pend} figura(s) aguardando recorte. ${getAutoCrop() ? 'O recorte automático começou; revise em Importar > Figuras das questões.' : 'Abra Importar > Figuras das questões.'}`, 'info', 8000);
           autoCropAll();
         });
         if (ws.sheetUrl) state.sheetUrl = ws.sheetUrl;
@@ -492,7 +588,7 @@
         updateBadges();
         Formulas.load().then(() => { renderBank(); renderRecortes(); renderExamPreview(); }).catch((e) => toast(e.message, 'warn', 6000));
 
-        state.loaded = true; switchTab('inicio');
+        state.loaded = true; switchTab(document.getElementById(`view-${safeStorageGet('sessionStorage', 'primo_tela')}`) ? safeStorageGet('sessionStorage', 'primo_tela') : 'inicio');
         if (canEdit()) PdfEngine.ensureLoaded().catch(() => {});
       } catch (err) {
         toast(`Erro ao carregar dados: ${err.message}`, 'err', 5500);
@@ -561,6 +657,48 @@
       return m <= 14 ? 'short' : m <= 42 ? 'two' : '';
     }
 
+    /** A questão inteira, com figuras e ações. */
+    function bankCard(q) {
+      const editable = canEdit();
+        const inExam = state.examIds.includes(q.id);
+      const badGlyphs = !questionGlyphOk(q);
+      const alts = Object.entries(q.alternativas || {}).filter(([, v]) => v && v.trim());
+      const statusCls = badGlyphs ? 'is-glyph' : (q.status === 'revisar' ? 'is-review' : '');
+      const figs = qFigs(q).filter((f) => f.papel !== 'solucao');
+      return `
+        <article class="q-card ${statusCls} ${inExam ? 'in-exam' : ''}">
+          <div class="q-head">
+            <div class="q-id"><span class="lv-set">${lvBadges(q)}</span><div><b>${esc(q.fonte)} ${esc(q.ano)}${q.numero ? ` · Questão ${esc(q.numero)}` : ''}</b>${q.tambem?.length ? `<span class="small q-tb">Também: ${esc(tambemTxt(q))}</span>` : ''}<span class="small mut">${[q.fase && q.fase !== 'Única' ? `${esc(q.fase)}ª fase` : '', esc(q.assunto || 'Sem assunto'), q.tipo === 'discursiva' ? `Discursiva${(q.itens || []).length ? `, ${q.itens.length} itens` : ''}` : '', esc(q.titulo || '')].filter(Boolean).join(' · ')}</span></div></div>
+            <div class="q-chips" style="margin-left:auto">
+              ${q.figPendentes?.lista?.length ? `<span class="chip warn" title="Clique em Recortar figura">Figuras pendentes (${q.figPendentes.lista.length})</span>` : ''}
+              ${difChip(q)}${q.status === 'revisar' ? '<span class="chip rev">A revisar</span>' : ''}
+              ${alts.length && !q.gabarito ? '<span class="chip warn">Sem gabarito</span>' : ''}
+              ${badGlyphs ? `<span class="chip err">${ICONS.warn} Símbolo ilegível ▯</span>` : ''}
+            </div>
+            <button type="button" class="btn btn-sm ${inExam ? 'btn-accent' : ''}" data-act="toggleInExam" data-s0="${q.id}">
+              ${inExam ? `${ICONS.ok} No simulado` : `${ICONS.plus} Simulado`}
+            </button>
+          </div>
+          <div class="q-body ${figs.length === 1 ? 'has-fig' : ''}">
+            <div>
+              ${q.enunciado ? `<div class="q-text">${mathHtml(q.enunciado)}</div>` : ''}
+              ${alts.length ? `<div class="q-alts ${altSize(alts)}">${alts.map(([k, v]) => `<div class="q-alt ${q.gabarito === k ? 'correct' : ''}"><span class="q-alt-letter">${k}</span><span>${mathHtml(v)}</span></div>`).join('')}</div>` : ''}
+              ${(q.itens || []).length ? `<div class="q-alts">${q.itens.map((it) => `<div class="q-alt"><span class="q-alt-letter">${esc(it.letra)})</span><span>${mathHtml(it.texto)}</span></div>`).join('')}</div>` : ''}
+              ${temSol(q) ? `<button type="button" class="btn btn-xs btn-soft q-solb" data-act="solVer" data-s0="${esc(q.id)}">Ver solução</button> ` : ''}<button type="button" class="btn btn-xs btn-soft q-solb" data-act="aulaQ" data-s0="${esc(q.id)}">Projetar</button>
+            </div>
+            ${figs.length ? `<div class="fig-strip">${figs.map((f) => figCardHtml(q, f, editable)).join('')}</div>` : ''}
+          </div>
+          <div class="q-foot">
+            <span class="tiny mut">${q.originFile ? `Origem: ${esc(q.originFile)}${q.originPage ? ` · pág. ${q.originPage}` : ''}` : 'Cadastrada manualmente'}${q.criadoPor ? ` · ${esc(q.criadoPor)}` : ''}</span>
+            ${editable ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button type="button" class="btn btn-xs btn-soft" data-act="toggleQuestionStatus" data-s0="${q.id}">${q.status === 'revisar' ? 'Aprovar' : 'Revisar'}</button>
+              <button type="button" class="btn btn-xs btn-soft" data-act="openQuestionRecrop" data-s0="${q.id}">${ICONS.crop} Recortar figura</button>
+              <button type="button" class="btn btn-xs btn-soft" data-act="openQuestionEditor" data-s0="${q.id}">${ICONS.edit} Editar</button>
+              <button type="button" class="btn btn-xs btn-danger" data-act="deleteQuestionWithConfirm" data-s0="${q.id}">${ICONS.trash} Excluir</button>
+            </div>` : ''}
+          </div>
+        </article>`;
+    }
     function renderBank() {
       refreshFilterOptions();
       updateBankStats();
@@ -588,47 +726,8 @@
 
       const editable = canEdit();
       const open = new Set([...box.querySelectorAll('details[open]')].map((d) => d.dataset.q));
-      box.innerHTML = shown.map((q) => {
-        const inExam = state.examIds.includes(q.id);
-        const badGlyphs = !questionGlyphOk(q);
-        const alts = Object.entries(q.alternativas || {}).filter(([, v]) => v && v.trim());
-        const statusCls = badGlyphs ? 'is-glyph' : (q.status === 'revisar' ? 'is-review' : '');
-        const figs = qFigs(q).filter((f) => f.papel !== 'solucao');
-        return `
-          <article class="q-card ${statusCls} ${inExam ? 'in-exam' : ''}">
-            <div class="q-head">
-              <div class="q-id"><span class="lv-set">${lvBadges(q)}</span><div><b>${esc(q.fonte)} ${esc(q.ano)}${q.numero ? ` · Questão ${esc(q.numero)}` : ''}</b>${q.tambem?.length ? `<span class="small q-tb">Também: ${esc(tambemTxt(q))}</span>` : ''}<span class="small mut">${[q.fase && q.fase !== 'Única' ? `${esc(q.fase)}ª fase` : '', esc(q.assunto || 'Sem assunto'), q.tipo === 'discursiva' ? `Discursiva${(q.itens || []).length ? `, ${q.itens.length} itens` : ''}` : '', esc(q.titulo || '')].filter(Boolean).join(' · ')}</span></div></div>
-              <div class="q-chips" style="margin-left:auto">
-                ${q.figPendentes?.lista?.length ? `<span class="chip warn" title="Clique em Recortar figura">Figuras pendentes (${q.figPendentes.lista.length})</span>` : ''}
-                ${difChip(q)}${q.status === 'revisar' ? '<span class="chip rev">A revisar</span>' : ''}
-                ${alts.length && !q.gabarito ? '<span class="chip warn">Sem gabarito</span>' : ''}
-                ${badGlyphs ? `<span class="chip err">${ICONS.warn} Símbolo ilegível ▯</span>` : ''}
-              </div>
-              <button type="button" class="btn btn-sm ${inExam ? 'btn-accent' : ''}" data-act="toggleInExam" data-s0="${q.id}">
-                ${inExam ? `${ICONS.ok} No simulado` : `${ICONS.plus} Simulado`}
-              </button>
-            </div>
-            <div class="q-body ${figs.length === 1 ? 'has-fig' : ''}">
-              <div>
-                ${q.enunciado ? `<div class="q-text">${mathHtml(q.enunciado)}</div>` : ''}
-                ${alts.length ? `<div class="q-alts ${altSize(alts)}">${alts.map(([k, v]) => `<div class="q-alt ${q.gabarito === k ? 'correct' : ''}"><span class="q-alt-letter">${k}</span><span>${mathHtml(v)}</span></div>`).join('')}</div>` : ''}
-                ${(q.itens || []).length ? `<div class="q-alts">${q.itens.map((it) => `<div class="q-alt"><span class="q-alt-letter">${esc(it.letra)})</span><span>${mathHtml(it.texto)}</span></div>`).join('')}</div>` : ''}
-                ${temSol(q) ? `<button type="button" class="btn btn-xs btn-soft q-solb" data-act="solVer" data-s0="${esc(q.id)}">Ver solução</button>` : ''}
-              </div>
-              ${figs.length ? `<div class="fig-strip">${figs.map((f) => figCardHtml(q, f, editable)).join('')}</div>` : ''}
-            </div>
-            <div class="q-foot">
-              <span class="tiny mut">${q.originFile ? `Origem: ${esc(q.originFile)}${q.originPage ? ` · pág. ${q.originPage}` : ''}` : 'Cadastrada manualmente'}${q.criadoPor ? ` · ${esc(q.criadoPor)}` : ''}</span>
-              ${editable ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
-                <button type="button" class="btn btn-xs btn-soft" data-act="toggleQuestionStatus" data-s0="${q.id}">${q.status === 'revisar' ? 'Aprovar' : 'Revisar'}</button>
-                <button type="button" class="btn btn-xs btn-soft" data-act="openQuestionRecrop" data-s0="${q.id}">${ICONS.crop} Recortar figura</button>
-                <button type="button" class="btn btn-xs btn-soft" data-act="openQuestionEditor" data-s0="${q.id}">${ICONS.edit} Editar</button>
-                <button type="button" class="btn btn-xs btn-danger" data-act="deleteQuestionWithConfirm" data-s0="${q.id}">${ICONS.trash} Excluir</button>
-              </div>` : ''}
-            </div>
-          </article>`;
-      }).join('');
-      prefetchVisibleFigures(qFigIds(shown));
+      box.innerHTML = bkLargo() ? bkHtml(shown) : shown.map(bankCard).join('');
+      prefetchVisibleFigures(qFigIds(bkLargo() ? shown.filter((q) => q.id === state.qSel) : shown));
     }
 
     window.zoomQuestionFig = (id, fileId) => {
@@ -743,6 +842,8 @@
     }
 
     async function classifyMissingSubjects() {
+      const us = cpUsados(), loc = state.questions.filter((q) => !q.assunto).map((q) => { const a = assuntoLocal(q, us); return a && { id: q.id, assunto: a.a }; }).filter(Boolean);
+      if (loc.length) { try { const n = await cpLote(loc, 'Assunto reconhecido pelas palavras do enunciado'); toast(`${plural(n, 'assunto reconhecido', 'assuntos reconhecidos')} sem IA.`, 'ok'); renderBank(); } catch (e) { toast(e.message, 'err'); return; } }
       if (!state.settings.aiConfigured) { toast('IA não configurada no servidor.', 'warn'); return; }
       const targets = state.questions.filter((q) => !q.assunto || !q.assunto.trim());
       if (!targets.length) { toast('Todas as questões já têm assunto!', 'ok'); return; }
@@ -771,7 +872,7 @@
        8b. REVISOR AUTOMÁTICO (o trabalho é feito no servidor; aqui é só o painel)
     ===================================================================== */
     state.agent = null; state.agPage = 1; state.agFilter = 'todas'; state.agBusy = false; state.agStop = false;
-    const AG_ACAO = { corrigir: ['Corrigida', 'info'], solucao: ['Solução retirada', 'accent'], outro: ['Não era questão', 'warn'], repetida: ['Repetida', 'warn'], relido: ['Relida do PDF', 'info'], latex: ['Fórmulas em LaTeX', 'ok'] };
+    const AG_ACAO = { corrigir: ['Corrigida', 'info'], solucao: ['Solução retirada', 'accent'], outro: ['Não era questão', 'warn'], repetida: ['Repetida', 'warn'], relido: ['Relida do PDF', 'info'], moversol: ['Solução na questão certa', 'ok'], solpdf: ['Solução do PDF', 'info'], latex: ['Fórmulas em LaTeX', 'ok'] };
     const AG_STATUS = { aplicada: '', sugerida: 'Sugestão', orfa: 'Sem questão correspondente', desfeita: 'Desfeita', aceita: 'Aceita', recusada: 'Recusada' };
 
     async function loadAgent() {
@@ -811,7 +912,7 @@
           <div class="seg">${tab('todas', 'Histórico', a.historico.length)}${tab('sug', 'Sugestões', n.sugerida || 0)}${tab('sol', 'Soluções retiradas', a.historico.filter((r) => r.acao === 'solucao').length)}${tab('orfa', 'Sem questão', n.orfa || 0)}${tab('latex', 'Fórmulas', a.historico.filter((r) => r.acao === 'latex').length)}</div>
           ${state.agFilter === 'sug' && list.length ? `<div style="display:flex;gap:6px"><button type="button" class="btn btn-sm btn-accent" data-act="agDecideAll" data-j0="true">Aceitar todas</button><button type="button" class="btn btn-sm btn-soft" data-act="agDecideAll" data-j0="false">Recusar todas</button></div>` : ''}
         </div>
-        ${slice.length ? `<div class="rec-list">${slice.map((r) => { const [t, k] = r.status === 'sugerida' ? [{ corrigir: 'Corrigir', solucao: 'Tirar: parece solução', outro: 'Tirar: não é questão', repetida: 'Tirar: repetida' }[r.acao] || r.acao, 'warn'] : AG_ACAO[r.acao] || [r.acao, '']; return `<article class="rec-card" style="gap:6px">
+        ${slice.length ? `<div class="rec-list">${slice.map((r) => { const [t, k] = r.status === 'sugerida' ? [{ corrigir: 'Corrigir', solucao: 'Tirar: parece solução', outro: 'Tirar: não é questão', repetida: 'Tirar: repetida', moversol: 'Mover a solução' }[r.acao] || r.acao, 'warn'] : AG_ACAO[r.acao] || [r.acao, '']; return `<article class="rec-card" style="gap:6px">
           <div class="rec-head"><span class="chip ${k}">${esc(t)}</span>${AG_STATUS[r.status] ? `<span class="chip ${r.status === 'sugerida' || r.status === 'orfa' ? 'warn' : ''}">${esc(AG_STATUS[r.status])}</span>` : ''}<span class="tiny mut">${new Date(r.data).toLocaleString('pt-BR')}${r.conf < 1 ? ` · certeza ${Math.round(r.conf * 100)}%` : ''}</span>
             <div class="rec-acts" style="margin-left:auto">${state.questions.some((q) => q.id === r.qid) ? `<button type="button" class="btn btn-xs btn-soft" data-act="openQuestionEditor" data-s0="${esc(r.qid)}">Abrir questão</button>` : ''}
               ${r.status === 'sugerida' ? `<button type="button" class="btn btn-xs btn-accent" data-act="agDecide" data-s0="${esc(r.id)}" data-j1="true">Aceitar</button><button type="button" class="btn btn-xs btn-soft" data-act="agDecide" data-s0="${esc(r.id)}" data-j1="false">Recusar</button>` : ''}
@@ -857,6 +958,238 @@
       try { const r = await callServer('apiAgentUndo', state.token, [id]); state.agent = r.status; await refreshQuestionsFromServer(); renderAgent(); toast(r.desfeitas ? `Desfeito.${r.avisos.length ? ' ' + r.avisos.join(' · ') : ''}` : r.avisos.join(' · ') || 'Nada a desfazer.', r.avisos.length ? 'warn' : 'ok', 6000); } catch (e) { toast(e.message, 'err'); }
     };
 
+    /* =====================================================================
+       8c. REVISOR > SOLUÇÕES: cada solução está na questão certa?
+    ===================================================================== */
+    const Conf = { vista: 'questoes', filtro: '', d: null, busy: false, pag: 1, fila: null, para: false };
+    const CONF_EST = { duvida: ['Em dúvida', 'warn'], mover: ['Parece de outra questão', 'warn'], certa: ['Certa', 'ok'], fraca: ['Pouco para comparar', ''], semtexto: ['Só imagem, falta ler', 'info'] };
+    const confQ = (id) => state.questions.find((q) => q.id === id);
+    const confRot = (q) => (q ? [q.fonte, q.ano, /^\d/.test(q.fase) ? `${q.fase}ª fase` : '', /^\d/.test(q.nivel) ? `Nível ${q.nivel}` : '', q.numero ? `Questão ${q.numero}` : ''].filter(Boolean).join(' · ') : 'Questão excluída');
+    function confAplica(r) { Conf.d = r.sol; state.agent = r.status; }
+    async function loadConf() { if (!canEdit()) return; try { confAplica(await callServer('apiSolStatus', state.token)); renderConf(); } catch (e) { toast(e.message, 'err'); } }
+    ACTIONS.revVista = (v) => { Conf.vista = v; document.querySelectorAll('#revVistas button').forEach((b) => b.classList.toggle('on', b.dataset.s0 === v)); document.getElementById('agBox').style.display = v === 'questoes' ? 'grid' : 'none'; document.getElementById('confBox').style.display = v === 'solucoes' ? 'grid' : 'none'; if (v === 'solucoes') { renderConf(); loadConf(); } };
+    ACTIONS.confAbre = () => { switchTab('revisor'); ACTIONS.revVista('solucoes'); };
+    const confMov = () => (state.agent?.historico || []).filter((r) => r.acao === 'moversol' || r.acao === 'solpdf');
+    function renderConf() {
+      const box = document.getElementById('confBox'); if (!box) return;
+      if (!Conf.d) { box.innerHTML = '<div class="empty-note">Comparando as soluções com as questões…</div>'; return; }
+      const it = Conf.d.itens.filter((x) => confQ(x.id)), de = (...e) => it.filter((x) => e.includes(x.estado)), mov = confMov(), sug = mov.filter((r) => r.status === 'sugerida');
+      const G = { duvida: ['Em dúvida', de('duvida', 'mover')], movidas: ['Movidas', mov], certa: ['Certas', de('certa')], fraca: ['Pouco para comparar', de('fraca')], semtexto: ['Falta ler', de('semtexto')] };
+      if (!G[Conf.filtro]) Conf.filtro = sug.length ? 'movidas' : G.duvida[1].length ? 'duvida' : 'movidas';
+      const l = G[Conf.filtro][1], n = 20, pags = Math.max(1, Math.ceil(l.length / n)); Conf.pag = Math.min(Conf.pag, pags); const vis = l.slice((Conf.pag - 1) * n, Conf.pag * n), nd = de('duvida', 'fraca').length, pc = it.length ? Math.round(de('certa').length / it.length * 100) : 0;
+      const AJUDA = { duvida: 'A solução combina mais com outra questão, ou a letra não bate com o gabarito. Veja lado a lado e decida.', movidas: 'O que foi trocado de lugar. Dá para desfazer; o Revisor não repete uma troca que você desfez.', certa: 'Nomes, números e fórmulas da solução combinam com a questão.', fraca: 'Solução curta ou só com contas: está pelo número da prova, sem nada que indique erro.', semtexto: 'Soluções recortadas como imagem. "Conferir agora" lê o texto delas neste navegador, sem IA.' };
+      const nota = (x) => { const o = confQ(x.melhor); return x.letra ? `A solução termina na letra ${esc(x.letra)}, mas o gabarito é ${esc(confQ(x.id).gabarito)}.` : o && (x.estado === 'duvida' || x.estado === 'mover') ? `Combina mais com ${esc(confRot(o))}: ${esc(Formulas.plain(o.titulo || o.enunciado || '').slice(0, 90))}` : ''; };
+      box.innerHTML = `<div class="card ag-top"><div style="display:grid;gap:8px"><strong>${de('certa').length} de ${it.length} soluções conferidas como certas</strong><div class="bar"><i style="width:${pc}%;background:var(--ok)"></i></div>
+          <span class="tiny mut">${Conf.d.em ? `Última conferência: ${new Date(Conf.d.em).toLocaleString('pt-BR')}` : 'Ainda não foi feita nenhuma conferência'}${state.agent?.cfg?.on ? ' · também roda sozinha de madrugada' : ''}</span><span class="small" id="confMsg" aria-live="polite">${esc(Conf.msg || '')}</span></div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-content:start"><button type="button" class="btn btn-accent" data-act="confRun">${Conf.busy ? 'Parar' : 'Conferir agora'}</button>${nd && state.settings.aiConfigured && !Conf.busy ? `<button type="button" class="btn" data-act="confRun" data-j0="true" title="Usa o modelo das revisões, uma chamada a cada 5 soluções">Perguntar à IA sobre ${nd}</button>` : ''}</div></div>
+        <div class="seg conf-seg">${Object.entries(G).map(([k, [t, x]]) => `<button type="button" class="seg-btn ${Conf.filtro === k ? 'on' : ''}" data-act="confFiltro" data-s0="${k}">${t} <b>${x.length}</b></button>`).join('')}</div>
+        <div class="conf-aj"><span class="small mut">${AJUDA[Conf.filtro]}</span>${l.length && Conf.filtro !== 'movidas' ? `<button type="button" class="btn btn-sm" data-act="confFila">Ver uma a uma</button>` : ''}${sug.length > 1 && Conf.filtro === 'movidas' ? `<button type="button" class="btn btn-sm btn-accent" data-act="confTodas">Aceitar as ${sug.length} sugestões</button>` : ''}</div>
+        ${vis.length ? `<div class="conf-l">${Conf.filtro === 'movidas' ? vis.map((r) => `<article class="conf-i"><div class="conf-m"><strong>${r.motivo.split(/: (?=\S+ \d{4})/).slice(-1)[0].split(' · ').slice(0, 4).map((x) => esc(x)).join('<br>')}${r.motivo.split(' → ').length > 5 ? `<br><span class="mut">e mais ${r.motivo.split(' → ').length - 5}</span>` : ''}</strong><span class="small mut">${esc(r.motivo.split(': ')[0].slice(0, 90))} · ${new Date(r.data).toLocaleString('pt-BR')}</span></div>
+            <div class="conf-b"><span class="chip ${{ aplicada: 'ok', sugerida: 'warn' }[r.status] || ''}">${{ aplicada: 'Movida', sugerida: 'Sugestão', desfeita: 'Desfeita', aceita: r.acao === 'solpdf' ? 'Na importação' : 'Aceita', recusada: 'Recusada' }[r.status] || esc(r.status)}</span>${confQ(r.qid) && temSol(confQ(r.qid)) ? `<button type="button" class="btn btn-xs" data-act="confVer" data-s0="${esc(r.qid)}">Ver</button>` : ''}${r.status === 'sugerida' ? `<button type="button" class="btn btn-xs btn-accent" data-act="confDecide" data-s0="${esc(r.id)}" data-j1="true">Aceitar</button><button type="button" class="btn btn-xs" data-act="confDecide" data-s0="${esc(r.id)}" data-j1="false">Recusar</button>` : r.status === 'aplicada' ? `<button type="button" class="btn btn-xs" data-act="confUndo" data-s0="${esc(r.id)}">Desfazer</button>` : ''}</div></article>`).join('')
+    : vis.map((x) => { const q = confQ(x.id), [t, c] = CONF_EST[x.estado]; return `<article class="conf-i"><div class="conf-m"><strong>${esc(confRot(q))}</strong><span class="small mut">${nota(x) || esc(Formulas.plain(q.titulo || q.enunciado || '').slice(0, 130))}</span></div><div class="conf-b"><span class="chip ${c}">${t}</span><button type="button" class="btn btn-xs" data-act="confVer" data-s0="${x.id}">Ver</button>${x.estado === 'duvida' || x.estado === 'mover' ? `<button type="button" class="btn btn-xs" data-act="confOk" data-s0="${x.id}">Está certa</button>${x.melhor && !x.letra ? `<button type="button" class="btn btn-xs btn-accent" data-act="confMove" data-s0="${x.id}" data-s1="${x.melhor}">Mover para a ${esc(confQ(x.melhor)?.numero || 'outra')}</button>` : ''}` : ''}</div></article>`; }).join('')}</div>`
+    : `<div class="empty-note">${{ duvida: 'Nenhuma solução em dúvida.', movidas: 'Nenhuma solução foi trocada de lugar.' }[Conf.filtro] || 'Nada aqui.'}</div>`}
+        ${pags > 1 ? `<div class="conf-p"><button type="button" class="btn btn-sm" data-act="confPag" data-j0="-1" ${Conf.pag < 2 ? 'disabled' : ''}>Anterior</button><span class="small">Página ${Conf.pag} de ${pags}</span><button type="button" class="btn btn-sm" data-act="confPag" data-j0="1" ${Conf.pag >= pags ? 'disabled' : ''}>Próxima</button></div>` : ''}`;
+    }
+    ACTIONS.confFiltro = (k) => { Conf.filtro = k; Conf.pag = 1; renderConf(); }; ACTIONS.confPag = (d) => { Conf.pag += d; renderConf(); };
+    const confDiz = (t) => { Conf.msg = t; const m = document.getElementById('confMsg'); if (m) m.textContent = t; };
+    /** Lê, neste navegador, o texto das soluções que são só imagem. */
+    async function confLer() {
+      const l = Conf.d.itens.filter((x) => x.estado === 'semtexto').map((x) => confQ(x.id)).filter((q) => q && solFigs(q).length), env = []; let lidas = 0;
+      const manda = async () => { if (env.length) await callServer('apiSolTexto', state.token, env.splice(0)); };
+      for (let i = 0; i < l.length && !Conf.para; i++) {
+        confDiz(`Lendo os recortes: ${i + 1} de ${l.length}`);
+        const figs = solFigs(l[i]).slice(0, 4), falta = figs.map((f) => f.fileId).filter((f) => f && !state.figCache.has(f)); if (falta.length) await prefetchVisibleFigures(falta); let txt = '';
+        for (const f of figs) { if (txt.length > 700) break; const src = f.dataUrl || state.figCache.get(f.fileId); if (!src) continue; const im = await Figuras.loadImage(src), c = document.createElement('canvas'), k = Math.min(2, Math.max(1, 1300 / im.naturalWidth)); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); txt += ` ${(await Ocr.read(c, [0, 0, 1000, 1000])).filter((x) => x.conf > 45).map((x) => x.texto).join(' ')}`; }
+        env.push({ id: l[i].id, txt: txt.trim() || '(sem texto legível)' }); lidas++; if (env.length >= 8) await manda();
+      }
+      await manda(); return lidas;
+    }
+    ACTIONS.confRun = async (ia) => {
+      if (Conf.busy) { Conf.para = true; return; }
+      Conf.busy = true; Conf.para = false; Conf.msg = 'Comparando as soluções com as questões…'; renderConf();
+      try {
+        if (!Conf.d) confAplica(await callServer('apiSolStatus', state.token));
+        if (!ia) await confLer(); confDiz(ia ? 'A IA está comparando os textos em dúvida…' : 'Comparando as soluções com as questões…');
+        const r = await callServer('apiSolConferir', state.token, Boolean(ia)); confAplica(r); if (r.res.movidas) await refreshQuestionsFromServer();
+        Conf.msg = `${plural(r.res.vistas, 'solução conferida', 'soluções conferidas')} · ${r.res.movidas ? plural(r.res.movidas, 'foi para a questão certa', 'foram para a questão certa') : 'nenhuma precisou mudar de lugar'}${r.res.sugeridas ? ` · ${plural(r.res.sugeridas, 'sugestão espera', 'sugestões esperam')} sua decisão` : ''}.${r.res.aviso ? ` ${r.res.aviso}` : ''}`;
+        Conf.filtro = r.res.movidas || r.res.sugeridas ? 'movidas' : '';
+      } catch (e) { Conf.msg = e.message; }
+      Conf.busy = false; Conf.pag = 1; renderConf();
+    };
+    async function confFaz(fn, aviso) { try { const r = await fn(); if (r.sol) confAplica(r); else confAplica(await callServer('apiSolStatus', state.token)); await refreshQuestionsFromServer(); renderConf(); if (aviso) toast(aviso, 'ok'); return true; } catch (e) { toast(e.message, 'err', 6000); return false; } }
+    ACTIONS.confOk = async (id) => { if (await confFaz(() => callServer('apiSolOk', state.token, [id])) && document.getElementById('modalSolucao').classList.contains('open')) confProx(id); };
+    ACTIONS.confMove = async (de, para) => {
+      const b = confQ(para); if (!b) { toast('Escolha a questão de destino.', 'warn'); return; }
+      if (temSol(b) && !await askConfirm({ title: 'Trocar as soluções', message: `${confRot(b)} já tem uma solução. As duas trocam de lugar.`, confirmLabel: 'Trocar' })) return;
+      if (await confFaz(() => callServer('apiSolMover', state.token, de, para), `Solução movida para ${confRot(b)}. Dá para desfazer em Movidas.`) && document.getElementById('modalSolucao').classList.contains('open')) confProx(de);
+    };
+    ACTIONS.confMoveSel = (de) => ACTIONS.confMove(de, document.getElementById('confPara').value);
+    ACTIONS.confUndo = (id) => confFaz(() => callServer('apiAgentUndo', state.token, [id]), 'Desfeito. O Revisor não repete esta troca.');
+    ACTIONS.confDecide = (id, ok) => confFaz(() => callServer('apiAgentDecide', state.token, [id], ok), ok ? 'Solução movida.' : 'Sugestão recusada.');
+    ACTIONS.confTodas = async () => { const l = confMov().filter((r) => r.status === 'sugerida').map((r) => r.id); if (await askConfirm({ title: 'Aceitar as sugestões', message: `${l.length} sugestões serão aplicadas. Dá para desfazer cada uma.`, confirmLabel: 'Aceitar' })) confFaz(() => callServer('apiAgentDecide', state.token, l, true), 'Soluções movidas.'); };
+    ACTIONS.confVer = (id) => { Conf.fila = null; ACTIONS.solVer(id); };
+    ACTIONS.confFila = () => { const E = { duvida: ['duvida', 'mover'] }[Conf.filtro] || [Conf.filtro]; Conf.fila = Conf.d.itens.filter((x) => E.includes(x.estado) && confQ(x.id)).map((x) => x.id); if (Conf.fila.length) ACTIONS.solVer(Conf.fila[0]); };
+    ACTIONS.confProx = (id) => confProx(id);
+    function confProx(id) { const f = Conf.fila, k = f ? f.indexOf(id) : -1; if (k >= 0 && f[k + 1]) ACTIONS.solVer(f[k + 1]); else { closeModal('modalSolucao'); if (f) toast('Fim da lista.', 'ok'); Conf.fila = null; } }
+    /** Questão com que a solução parece combinar, quando não é a atual. */
+    const confSug = (q) => { const x = Conf.d?.itens.find((z) => z.id === q.id); return x && ['duvida', 'mover'].includes(x.estado) && !x.letra && x.melhor !== q.id ? confQ(x.melhor) : null; };
+    /** O que a solução tem em comum com a questão: nomes, palavras pouco usadas e números. */
+    function confComum(q, o) {
+      const par = (t) => new Map((Formulas.plain(String(t || '')).match(/[A-Za-zÀ-ú]{4,}|\d+(?:,\d+)?/g) || []).filter((w) => /\D/.test(w) || w.length > 1).map((w) => [stripAcc(w).slice(0, /\d/.test(w) ? 12 : 6), w]));
+      const txt = (z) => [z.titulo, z.enunciado, ...(z.itens || []).map((i) => i.texto), ...Object.values(z.alternativas || {})].join(' '), S = par([q.solucao, ...solFigs(q).map((f) => f.txt || '')].join(' ')), Q = par(txt(o)); if (!S.size) return [];
+      if (!confComum.df || confComum.n !== state.questions.length) { confComum.df = new Map(); confComum.n = state.questions.length; state.questions.forEach((z) => par(txt(z)).forEach((_, k) => confComum.df.set(k, (confComum.df.get(k) || 0) + 1))); }
+      return [...Q.keys()].filter((k) => S.has(k) && (confComum.df.get(k) || 1) <= Math.max(3, confComum.n * 0.12)).sort((a, b) => confComum.df.get(a) - confComum.df.get(b)).slice(0, 8).map((k) => Q.get(k));
+    }
+    const confComumHtml = (q, o) => { const c = confComum(q, o); return `<p class="cmp-i">${c.length ? `Em comum com a solução: ${c.map((w) => `<b>${esc(w)}</b>`).join(' ')}` : 'Quase nada em comum com a solução'}</p>`; };
+    const confOutra = (q, o) => `<h3>${confSug(q) === o ? 'Parece ser desta' : 'Questão escolhida'}: ${esc(confRot(o))}</h3>${confComumHtml(q, o)}<div class="cmp-c">${qLeitura(o)}</div>${temSol(o) ? '<p class="small mut">Ela já tem uma solução. Se você mover, as duas trocam de lugar.</p>' : ''}`;
+    /** Escolheu outra questão na lista: mostra na hora, para ler antes de mover. */
+    ACTIONS.confEscolhe = (id, para) => {
+      const q = confQ(id), o = confQ(para), el = document.getElementById('confOutra'); if (!q || !el) return; el.innerHTML = o ? confOutra(q, o) : ''; const a = document.getElementById('cmpAtual'); a.classList.toggle('atual', Boolean(o)); a.querySelector('h3').textContent = o ? 'Está nesta questão' : 'Questão';
+      if (o) { el.scrollIntoView({ block: 'nearest' }); const f = qFigIds([o]).filter((x) => !state.figCache.has(x)); if (f.length) prefetchVisibleFigures(f).then(() => { if (document.getElementById('confPara')?.value === para) el.innerHTML = confOutra(q, o); }); }
+    };
+    /** Barra de decisão no pé da janela questão × solução. */
+    function confBarra(q) {
+      const x = Conf.d?.itens.find((z) => z.id === q.id), mesma = state.questions.filter((o) => o.id !== q.id && o.fonte === q.fonte && o.ano === q.ano).sort((a, b) => `${a.fase}${a.nivel}`.localeCompare(`${b.fase}${b.nivel}`) || (parseInt(a.numero, 10) || 0) - (parseInt(b.numero, 10) || 0)), k = Conf.fila ? Conf.fila.indexOf(q.id) : -1;
+      const m = x && ['duvida', 'mover'].includes(x.estado) ? confQ(x.melhor) : null;
+      return `<div class="conf-bar">${k >= 0 ? `<span class="small mut">${k + 1} de ${Conf.fila.length}</span>` : ''}${m && !x.letra ? `<span class="small">Combina mais com <b>${esc(confRot(m))}</b></span>` : x?.letra ? `<span class="small">A solução termina na letra <b>${esc(x.letra)}</b>, mas o gabarito é <b>${esc(q.gabarito)}</b></span>` : ''}
+        <span class="conf-esp"></span><button type="button" class="btn btn-accent" data-act="confOk" data-s0="${q.id}">Está certa</button><select id="confPara" class="select" aria-label="Mover esta solução para" data-change="confEscolhe" data-s0="${q.id}" data-s1="@value">${m ? '' : '<option value="">É de outra questão…</option>'}${(m && !mesma.includes(m) ? [m, ...mesma] : mesma).map((o) => `<option value="${o.id}" ${o === m ? 'selected' : ''}>${esc(confRot(o))}${temSol(o) ? '' : ' (sem solução)'}</option>`).join('')}</select><button type="button" class="btn" data-act="confMoveSel" data-s0="${q.id}">Mover</button>${k >= 0 ? `<button type="button" class="btn btn-soft" data-act="confProx" data-s0="${q.id}">Pular</button>` : ''}</div>`;
+    }
+
+    /* =====================================================================
+       8d. BUSCA GERAL (Ctrl+K), TECLADO, SAÚDE DO APP
+    ===================================================================== */
+    const Busca = { l: [], i: 0 };
+    const ACOES = () => [
+      ['Novo simulado', 'simNovo', canEdit()], ['Meus simulados', 'ir:simulados', 1], ['Montar simulado', 'ir:simulado', 1], ['Projetar o simulado em aula', 'aulaSim', state.examIds.length], ['Corrigir cartões por foto', 'ir:cartoes', canEdit()],
+      ['Banco de questões', 'ir:banco', 1], ['Nova questão', 'novaQ', canEdit()], ['Completar o banco', 'ir:completar', canEdit()], ['Soluções', 'ir:solucoes', 1], ['Conferir soluções', 'confAbre', canEdit()], ['Revisor', 'ir:revisor', canEdit()],
+      ['Importar PDF', 'ir:importar', canEdit()], ['Figuras das questões', 'rec:q', canEdit()], ['Figuras das soluções', 'rec:sol', canEdit()], ['Listas de exercícios', 'ir:listas', 1], ['Turmas', 'ir:turmas', canEdit()], ['Resultados', 'ir:resultados', canEdit()],
+      ['Ajustes', 'ir:config', isAdmin()], ['Saúde do app', 'saude', isAdmin()], ['Usuários', 'ir:usuarios', isAdmin()], ['Trocar entre tema claro e escuro', 'tema', 1], ['Atalhos do teclado', 'teclas', 1]
+    ].filter((x) => x[2]).map(([t, k]) => ({ g: 'Ir para', t, k }));
+    function buscaAchar(txt) {
+      const s = stripAcc(txt).trim(), p = s.split(/\s+/).filter(Boolean), ok = (t) => { const x = stripAcc(t); return p.every((w) => x.includes(w)); };
+      if (!p.length) return [...state.simulados.filter((x) => !x.config?.arquivado).slice(0, 4).map((x) => ({ g: 'Simulados recentes', t: x.nome, d: plural((x.questionIds || []).length, 'questão', 'questões'), k: `sim:${x.id}` })), ...ACOES().slice(0, 9)];
+      const n = s.match(/^(?:q(?:uestao)?\.?\s*)?(\d{1,2})$/), q = [];
+      for (const x of state.questions) { if (q.length >= 40) break; if (ok(`${x.fonte} ${x.ano} ${x.fase}a fase nivel ${x.nivel} n${x.nivel} questao ${x.numero} ${x.titulo} ${x.assunto} ${x.enunciado}`)) q.push(x); }
+      const peso = (x) => (n && String(x.numero) === n[1] ? 0 : 2) + (p.some((w) => stripAcc(`${x.titulo} ${x.assunto}`).includes(w)) ? 0 : 1);
+      return [...ACOES().filter((x) => ok(x.t)).slice(0, 5), ...state.simulados.filter((x) => ok(`${x.nome} ${x.config?.pasta || ''}`)).slice(0, 5).map((x) => ({ g: 'Simulados', t: x.nome, d: plural((x.questionIds || []).length, 'questão', 'questões'), k: `sim:${x.id}` })),
+        ...(state.turmas || []).filter((t) => ok(t.nome)).slice(0, 4).map((t) => ({ g: 'Turmas', t: t.nome, d: plural((t.alunos || []).length, 'aluno', 'alunos'), k: 'ir:turmas' })), ...(state.turmas || []).flatMap((t) => (t.alunos || []).filter((a) => ok(a.nome)).map((a) => ({ g: 'Alunos', t: a.nome, d: t.nome, k: `al:${a.id}|${a.nome}` }))).slice(0, 5),
+        ...q.sort((a, b) => peso(a) - peso(b)).slice(0, 9).map((x) => ({ g: 'Questões', t: `${x.fonte} ${x.ano}, questão ${x.numero || '?'}`, d: Formulas.plain(x.titulo || x.enunciado || '').slice(0, 70), k: `q:${x.id}` }))];
+    }
+    function buscaPinta() { let g = ''; document.getElementById('bsLista').innerHTML = Busca.l.map((x, i) => `${x.g !== g ? `<h4>${g = x.g}</h4>` : ''}<button type="button" class="bs-i ${i === Busca.i ? 'on' : ''}" role="option" aria-selected="${i === Busca.i}" data-act="buscaVai" data-j0="${i}"><span>${esc(x.t)}${x.d ? ` <small>${esc(x.d)}</small>` : ''}</span></button>`).join('') || '<p class="mut" style="padding:8px 14px 16px;margin:0">Nada encontrado. Tente um assunto, um ano ou o nome de um simulado.</p>'; document.querySelector('.bs-i.on')?.scrollIntoView({ block: 'nearest' }); }
+    ACTIONS.busca = () => { if (!state.loaded) return; openModal('modalBusca'); const i = document.getElementById('bsCampo'); i.value = ''; Busca.l = buscaAchar(''); Busca.i = 0; buscaPinta(); setTimeout(() => i.focus(), 30); };
+    ACTIONS.buscaDigita = (v) => { Busca.l = buscaAchar(v); Busca.i = 0; buscaPinta(); };
+    ACTIONS.buscaVai = (i) => {
+      const x = Busca.l[i]; if (!x) return; closeModal('modalBusca'); const [k, ...r] = x.k.split(':'), v = r.join(':');
+      if (k === 'ir') switchTab(v); else if (k === 'rec') ACTIONS.recTipo(v); else if (k === 'sim') ACTIONS.openSaved(v); else if (k === 'q') abreQ(v); else if (k === 'novaQ') window.openQuestionEditor(); else if (k === 'tema') document.getElementById('btnTheme').click();
+      else if (k === 'al') { const [id, nome] = v.split('|'); if ((state.resultados || []).some((z) => z.alunoId === id)) { switchTab('resultados'); ACTIONS.resAluno(nome, id); } else { switchTab('turmas'); toast(`${nome} ainda não tem resultado lançado.`, 'info'); } }
+      else if (ACTIONS[k]) ACTIONS[k]();
+    };
+    /** Abre uma questão no banco, já selecionada. */
+    function abreQ(id) { if (hasActiveFilters()) document.getElementById('btnResetFilters').click(); state.qSel = id; const i = getFilteredQuestions().findIndex((q) => q.id === id); if (i >= 0) state.bankPage = Math.floor(i / PAGE_SIZE.bank) + 1; switchTab('banco'); renderBank(); document.querySelector('.bk-r.on')?.scrollIntoView({ block: 'center' }); }
+    ACTIONS.teclas = () => openModal('modalTeclas');
+    document.addEventListener('keydown', (e) => {
+      const T = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || document.activeElement?.isContentEditable, aberto = document.querySelector('.modal-backdrop.open');
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!Aula.on && (!aberto || aberto.id === 'modalBusca')) ACTIONS.busca(); return; }
+      if (aberto?.id === 'modalBusca') { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); Busca.i = (Busca.i + (e.key === 'ArrowDown' ? 1 : -1) + Busca.l.length) % Math.max(1, Busca.l.length); buscaPinta(); } else if (e.key === 'Enter') { e.preventDefault(); ACTIONS.buscaVai(Busca.i); } return; }
+      if (T || aberto || Aula.on || e.ctrlKey || e.metaKey || e.altKey || !state.loaded || (typeof St !== 'undefined' && St.on)) return;
+      if (e.key === '?') { ACTIONS.teclas(); return; }
+      if (!document.getElementById('view-banco').classList.contains('active') || !bkLargo()) return;
+      const k = e.key.toLowerCase(), l = [...document.querySelectorAll('.bk-r')].map((x) => x.dataset.id), i = l.indexOf(state.qSel);
+      if (k === 'arrowdown' || k === 'j') { e.preventDefault(); if (l[i + 1]) ACTIONS.bkSel(l[i + 1]); } else if (k === 'arrowup' || k === 'k') { e.preventDefault(); if (l[i - 1]) ACTIONS.bkSel(l[i - 1]); }
+      else if (i >= 0 && k === 'a') runAction(document.querySelector('.bk-r.on .bolha'), 'toggleInExam'); else if (i >= 0 && k === 'e' && canEdit()) window.openQuestionEditor(state.qSel); else if (i >= 0 && k === 's') ACTIONS.solVer(state.qSel); else if (i >= 0 && k === 'p') ACTIONS.aulaQ(state.qSel);
+    });
+
+    /* ---- Banco em duas colunas ---- */
+    const bkLargo = () => window.matchMedia('(min-width:1180px)').matches;
+    const bkAlerta = (q) => [q.status === 'revisar' && 'A revisar', q.figPendentes?.lista?.length && 'Figura pendente', isObjectiveQuestion(q) && !q.gabarito && 'Sem gabarito'].filter(Boolean).join(' · ');
+    function bkHtml(l) {
+      if (!l.some((q) => q.id === state.qSel)) state.qSel = l[0].id;
+      return `<div class="bk"><div><div class="bk-l" role="listbox" aria-label="Questões">${l.map((q) => { const on = q.id === state.qSel, ex = state.examIds.includes(q.id), al = bkAlerta(q); return `<div class="bk-r lv-${LV(q) || 0} ${on ? 'on' : ''}" role="option" aria-selected="${on}" data-act="bkSel" data-s0="${q.id}" data-id="${q.id}"><button type="button" class="bolha ${ex ? 'on' : ''}" aria-pressed="${ex}" aria-label="${ex ? 'Tirar do simulado' : 'Pôr no simulado'}" title="${ex ? 'Tirar do simulado' : 'Pôr no simulado'}" data-act="toggleInExam" data-s0="${q.id}"></button><div style="min-width:0"><b>${esc(q.fonte)} ${esc(q.ano)}${q.numero ? `, questão ${esc(q.numero)}` : ''}</b><span class="t">${esc(Formulas.plain(clipMath(q.titulo || q.enunciado || q.itens?.[0]?.texto || 'Só figura', 110)))}</span></div><span class="bk-x">${al ? `<i class="al" title="${al}"></i>` : ''}${lvBadges(q)}</span></div>`; }).join('')}</div>
+        <div class="bk-k"><span><kbd>↑</kbd> <kbd>↓</kbd> navegar</span><span><kbd>A</kbd> simulado</span><span><kbd>S</kbd> solução</span><span><kbd>P</kbd> projetar</span><span><kbd>?</kbd> todos</span></div></div><div class="bk-d" id="bkD">${bankCard(l.find((q) => q.id === state.qSel))}</div></div>`;
+    }
+    ACTIONS.bkSel = (id) => {
+      const q = state.questions.find((x) => x.id === id), d = document.getElementById('bkD'); if (!q || !d) return; state.qSel = id;
+      document.querySelectorAll('.bk-r').forEach((r) => { const on = r.dataset.id === id; r.classList.toggle('on', on); r.setAttribute('aria-selected', on); if (on) r.scrollIntoView({ block: 'nearest' }); });
+      d.innerHTML = bankCard(q); d.scrollTop = 0; prefetchVisibleFigures(qFigIds([q])).catch(() => {});
+      const r = document.querySelector('.bk-r.on')?.nextElementSibling, nx = r && state.questions.find((x) => x.id === r.dataset.id); if (nx) prefetchVisibleFigures(qFigIds([nx])).catch(() => {});
+    };
+    window.matchMedia('(min-width:1180px)').addEventListener('change', () => { if (state.loaded) renderBank(); });
+
+    /* ---- Erros: nada falha em silêncio ---- */
+    state.erros = []; let erroEm = 0;
+    function anotaErro(e, onde) {
+      const m = String(e?.message || e || 'erro').slice(0, 300); if (/ResizeObserver|Script error|AbortError|sandboxed/i.test(m)) return;
+      state.erros.push({ t: new Date().toLocaleString('pt-BR'), m, onde: onde || document.querySelector('.view.active')?.id?.replace('view-', '') || '', p: String(e?.stack || '').split('\n').slice(1, 3).join(' ').replace(/https?:\/\/\S+?(:\d+:\d+)/g, '$1').trim().slice(0, 200) }); if (state.erros.length > 30) state.erros.shift(); console.error(e);
+      if (Date.now() - erroEm > 8000) { erroEm = Date.now(); toast('Algo não funcionou nesta ação. O que já estava gravado continua gravado. Os detalhes estão em Ajustes > Saúde do app.', 'warn', 7000); }
+    }
+    window.addEventListener('error', (e) => { if (e.error) anotaErro(e.error); }); window.addEventListener('unhandledrejection', (e) => anotaErro(e.reason));
+
+    /* ---- Saúde do app ---- */
+    ACTIONS.saude = () => { switchTab('config'); document.getElementById('dgBox').closest('.card').scrollIntoView({ block: 'start' }); ACTIONS.diagnostico(); };
+    async function diagLocal() {
+      const Q = state.questions, l = [], add = (nome, st, d) => l.push({ nome, st, d });
+      add('Mudanças por gravar', Fila.l.some((o) => o.parado) ? 'err' : 'ok', Fila.l.length ? `${plural(Fila.l.length, 'mudança', 'mudanças')} na fila` : 'Tudo gravado');
+      try { const e = await navigator.storage?.estimate?.(); if (e?.usage) add('Cópia neste navegador', 'ok', `${(e.usage / 1048576).toFixed(0)} MB: figuras e banco para abrir mais rápido`); } catch (e) { /* navegador sem essa informação */ }
+      const sg = Q.filter((q) => isObjectiveQuestion(q) && !q.gabarito).length, pf = Q.filter((q) => q.figPendentes?.lista?.length).length, rv = Q.filter((q) => q.status === 'revisar').length;
+      add('Questões', sg || pf ? 'warn' : 'ok', [`${Q.length} no banco`, sg && `${sg} sem gabarito`, pf && `${pf} com figura pendente`, rv && `${rv} a revisar`].filter(Boolean).join(', '));
+      add('Falhas nesta sessão', state.erros.length ? 'warn' : 'ok', state.erros.length ? `${state.erros.length}. Última: ${state.erros.at(-1).m}` : 'Nenhuma'); return l;
+    }
+    ACTIONS.diagnostico = async () => {
+      const box = document.getElementById('dgBox'); box.innerHTML = '<p class="mut small">Verificando planilha, Drive, IA e arquivos…</p>'; const t0 = performance.now(); let srv = [];
+      try { srv = await callServer('apiDiagnostico', state.token); srv.unshift({ nome: 'Servidor', st: 'ok', d: `Respondeu em ${((performance.now() - t0) / 1000).toFixed(1).replace('.', ',')} s` }); } catch (e) { srv = [{ nome: 'Servidor', st: 'err', d: e.message }]; }
+      const l = [...srv, ...await diagLocal()]; state.diag = l; const ruins = l.filter((x) => x.st !== 'ok').length;
+      box.innerHTML = `<ul class="dg">${l.map((x) => `<li class="${x.st}"><div><b>${esc(x.nome)}</b><small>${esc(x.d)}</small></div></li>`).join('')}</ul><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button type="button" class="btn btn-sm" data-act="diagnostico">Verificar de novo</button><button type="button" class="btn btn-sm" data-act="diagCopia">Copiar relatório</button></div><p class="small mut" style="margin:10px 0 0">${ruins ? 'Se precisar de ajuda, copie o relatório e mande junto com a pergunta. Ele não leva senha, chave nem nome de aluno.' : 'Tudo em ordem.'}</p>`;
+    };
+    ACTIONS.diagCopia = async () => { const t = [`Primo ${VERSAO} · ${new Date().toLocaleString('pt-BR')} · ${navigator.userAgent}`, ...(state.diag || []).map((x) => `[${x.st}] ${x.nome}: ${x.d}`), ...state.erros.map((x) => `${x.t} (${x.onde}) ${x.m} ${x.p}`)].join('\n'); try { await navigator.clipboard.writeText(t); toast('Relatório copiado.', 'ok'); } catch (e) { perguntar('Relatório', 'Selecione e copie', t); } };
+
+    /* =====================================================================
+       8e. MODO AULA: uma questão por vez, grande, para projetar
+    ===================================================================== */
+    const Aula = { on: false, l: [], i: 0, gab: false, sol: false, z: Number(safeStorageGet('localStorage', 'primo_aula_z')) || 34, giz: '', riscos: {}, fim: 0, tm: 0, pct: {} };
+    const auEl = () => document.getElementById('aula');
+    function aulaAbre(ids, titulo, pct = {}) {
+      const l = ids.map((id) => state.questions.find((q) => q.id === id)).filter(Boolean).map((q) => (state.examIds.includes(q.id) ? comEdit(q) : q)); if (!l.length) { toast('Não há questões para projetar.', 'warn'); return; }
+      Object.assign(Aula, { on: true, l, i: 0, gab: false, sol: false, titulo, pct, giz: '', riscos: {}, fim: 0, escolhe: false }); clearInterval(Aula.tm); auEl().classList.add('on'); document.body.style.overflow = 'hidden'; aulaPinta();
+      try { auEl().requestFullscreen?.().catch(() => {}); } catch (e) { /* o navegador não deixou: segue na janela */ }
+    }
+    ACTIONS.aulaSim = () => aulaAbre(orderedExamItems(examMeta()).map((x) => x.q.id), document.getElementById('eTitulo').value || 'Simulado');
+    ACTIONS.aulaSalvo = (id) => { const s = state.simulados.find((x) => x.id === id); if (s) aulaAbre(s.questionIds || [], s.nome); };
+    ACTIONS.aulaQ = (id) => aulaAbre([id], 'Questão');
+    /** Depois da correção: começa pela questão que a turma mais errou. */
+    ACTIONS.aulaErros = () => {
+      const a = resCur() || aplics(Res.fase)[0]; if (!a?.ids?.some(Boolean)) { toast('Esta prova foi corrigida sem o simulado aberto, então o app não sabe quais são as questões.', 'warn', 6000); return; }
+      const H = a.l.map(hitsOf), p = {}, n = {}; a.ids.forEach((id, i) => { const q = qById(id); if (!q) return; const v = H.map((h) => h[i]).filter((x) => x !== null && x !== undefined); if (!v.length) return; if (p[q.id] === undefined) { p[q.id] = 0; n[q.id] = 0; } p[q.id] += v.reduce((s, x) => s + x, 0); n[q.id] += v.length; });
+      const ids = Object.keys(p); ids.forEach((id) => { p[id] /= n[id]; }); aulaAbre(ids.sort((x, y) => p[x] - p[y]), `${a.prova}${a.turma ? ` · ${a.turma}` : ''}`, p);
+    };
+    function aulaPinta() {
+      const q = Aula.l[Aula.i], el = auEl(), alts = Object.entries(q.alternativas || {}).filter(([k, v]) => (v && v.trim()) || qFigs(q).some((f) => f.papel === 'alternativa' && f.ref === k)), F = qFigs(q), img = (f) => figImgHtml(f, 'Figura da questão'), de = (p, r) => F.filter((f) => f.papel === p && (!r || f.ref === r)).map(img).join(''), fe = F.filter((f) => f.papel === 'enunciado' || (f.papel === 'item' && !(q.itens || []).some((i) => i.letra === f.ref)));
+      const curtas = alts.length && alts.every(([k, v]) => Formulas.plain(v || '').length < 14), p = Aula.pct[q.id], temG = alts.length && q.gabarito;
+      el.innerHTML = `<header class="au-h"><strong>${esc(Aula.titulo)}</strong><span class="au-txt">${Aula.l.length > 1 ? `${Aula.i + 1} de ${Aula.l.length} · ` : ''}${esc(`${q.fonte} ${q.ano}${q.numero ? `, questão ${q.numero}` : ''}`)}</span>${p !== undefined ? `<span class="au-p">${Math.round(p * 100)}% da turma acertou</span>` : ''}<span class="au-esp"></span><span class="au-t" id="auT"></span>${Aula.escolhe ? [1, 3, 5, 10].map((m) => `<button type="button" data-act="aulaMin" data-j0="${m}">${m} min</button>`).join('') : `<button type="button" data-act="aulaTempo">${Aula.fim ? 'Parar tempo' : 'Tempo'}</button>`}<button type="button" data-act="aulaTema">Lousa ou papel</button><button type="button" data-act="aulaSai">Sair</button></header>
+        <div class="au-c" id="auC" style="--z:${Aula.z}"><div class="au-q"><div class="au-g ${fe.length ? 'lado' : ''}"><div class="au-g">${q.enunciado ? `<div class="q-text">${mathHtml(q.enunciado)}</div>` : ''}${(q.itens || []).map((i) => `<div class="au-a"><b>${esc(i.letra)}</b><span>${mathHtml(i.texto)}</span></div>${de('item', i.letra) ? `<div class="au-figs">${de('item', i.letra)}</div>` : ''}`).join('')}
+          ${alts.length ? `<div class="au-alts ${curtas ? 'curtas' : ''}">${alts.map(([k, v]) => `<div class="au-a ${Aula.gab && temG ? (q.gabarito === k ? 'certa' : 'fora') : ''}"><b>${k}</b><span>${v ? mathHtml(v) : ''}${de('alternativa', k)}</span></div>`).join('')}</div>` : ''}</div>${fe.length ? `<div class="au-figs">${fe.map(img).join('')}</div>` : ''}</div>${Aula.sol ? `<section class="au-sol"><h3>Solução</h3>${temSol(q) ? solHtml(q) : 'Esta questão ainda não tem solução no banco.'}</section>` : ''}</div><canvas id="auGiz"></canvas></div>
+        <footer class="au-f"><button type="button" data-act="aulaVai" data-j0="-1" ${Aula.i ? '' : 'disabled'}>Anterior</button><button type="button" data-act="aulaVai" data-j0="1" ${Aula.i < Aula.l.length - 1 ? '' : 'disabled'}>Próxima</button>${temG ? `<button type="button" class="${Aula.gab ? 'on' : ''}" data-act="aulaGab">Gabarito</button>` : ''}<button type="button" class="${Aula.sol ? 'on' : ''}" data-act="aulaSol" ${temSol(q) ? '' : 'disabled'}>Solução</button><span class="au-esp"></span>
+          <button type="button" class="${Aula.giz ? 'on' : ''}" data-act="aulaGiz">Riscar</button>${Aula.giz ? `${['#ffffff', '#ffe07a', '#f7b3cf', '#a3d5f5'].map((c) => `<button type="button" class="cor ${Aula.giz === c ? 'on' : ''}" style="background:${el.classList.contains('papel') ? { '#ffffff': '#14211c', '#ffe07a': '#b07d00', '#f7b3cf': '#c23a78', '#a3d5f5': '#1c6fa3' }[c] : c}" aria-label="Cor do giz" data-act="aulaCor" data-s0="${c}"></button>`).join('')}<button type="button" data-act="aulaLimpa">Apagar</button>` : ''}<button type="button" data-act="aulaZ" data-j0="-3" aria-label="Diminuir a letra">A−</button><button type="button" data-act="aulaZ" data-j0="3" aria-label="Aumentar a letra">A+</button></footer>`;
+      el.classList.toggle('riscando', Boolean(Aula.giz)); aulaTela(); aulaRelogio();
+      const falta = [...qFigIds([q], Aula.sol)].filter((x) => !state.figCache.has(x)); if (falta.length) { const n = Aula.i; prefetchVisibleFigures(falta).then(() => { if (Aula.on && Aula.i === n) aulaPinta(); }); } const nx = Aula.l[Aula.i + 1]; if (nx) prefetchVisibleFigures(qFigIds([nx])).catch(() => {});
+    }
+    /** Giz por cima da questão: cada questão guarda os próprios riscos enquanto a aula está aberta. */
+    function aulaTela() {
+      const c = document.getElementById('auGiz'), box = document.getElementById('auC'); if (!c) return; const w = box.clientWidth, h = Math.max(box.scrollHeight, box.clientHeight), r = Math.min(2, window.devicePixelRatio || 1); c.style.width = `${w}px`; c.style.height = `${h}px`; c.width = w * r; c.height = h * r; const g = c.getContext('2d'); g.scale(r, r); g.lineCap = g.lineJoin = 'round';
+      const id = Aula.l[Aula.i].id, R = Aula.riscos[id] = Aula.riscos[id] || [], papel = auEl().classList.contains('papel'), cor = (k) => (papel ? { '#ffffff': '#14211c', '#ffe07a': '#b07d00', '#f7b3cf': '#c23a78', '#a3d5f5': '#1c6fa3' }[k] : k), traca = (t) => { g.strokeStyle = cor(t.c); g.lineWidth = 4.5; g.beginPath(); t.p.forEach(([x, y], i) => (i ? g.lineTo(x * w, y) : g.moveTo(x * w, y))); if (t.p.length === 1) g.lineTo(t.p[0][0] * w + 0.1, t.p[0][1]); g.stroke(); }; R.forEach(traca); let at = null;
+      const pt = (e) => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) / w, e.clientY - b.top]; };
+      c.onpointerdown = (e) => { if (!Aula.giz) return; c.setPointerCapture(e.pointerId); at = { c: Aula.giz, p: [pt(e)] }; R.push(at); traca(at); }; c.onpointermove = (e) => { if (!at) return; at.p.push(pt(e)); traca({ c: at.c, p: at.p.slice(-2) }); }; c.onpointerup = c.onpointercancel = () => { at = null; };
+    }
+    function aulaRelogio() { const t = document.getElementById('auT'); if (!t) return; if (!Aula.fim) { t.textContent = ''; return; } const s = Math.max(0, Math.round((Aula.fim - Date.now()) / 1000)); t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; t.classList.toggle('fim', s <= 10); }
+    ACTIONS.aulaVai = (d) => { const n = Aula.i + d; if (n < 0 || n >= Aula.l.length) return; Aula.i = n; Aula.gab = Aula.sol = false; aulaPinta(); };
+    ACTIONS.aulaGab = () => { Aula.gab = !Aula.gab; aulaPinta(); }; ACTIONS.aulaSol = () => { Aula.sol = !Aula.sol; aulaPinta(); if (Aula.sol) document.querySelector('.au-sol').scrollIntoView({ behavior: 'smooth' }); };
+    ACTIONS.aulaZ = (d) => { Aula.z = Math.max(18, Math.min(70, Aula.z + d)); safeStorageSet('localStorage', 'primo_aula_z', String(Aula.z)); aulaPinta(); }; ACTIONS.aulaTema = () => { auEl().classList.toggle('papel'); aulaPinta(); };
+    ACTIONS.aulaGiz = () => { Aula.giz = Aula.giz ? '' : '#ffe07a'; aulaPinta(); }; ACTIONS.aulaCor = (c) => { Aula.giz = c; aulaPinta(); }; ACTIONS.aulaLimpa = () => { Aula.riscos[Aula.l[Aula.i].id] = []; aulaPinta(); };
+    ACTIONS.aulaTempo = () => { clearInterval(Aula.tm); if (Aula.fim) Aula.fim = 0; else Aula.escolhe = !Aula.escolhe; aulaPinta(); };
+    ACTIONS.aulaMin = (m) => { Aula.escolhe = false; Aula.fim = Date.now() + m * 60000; clearInterval(Aula.tm); Aula.tm = setInterval(aulaRelogio, 500); aulaPinta(); };
+    ACTIONS.aulaSai = () => { Aula.on = false; clearInterval(Aula.tm); auEl().classList.remove('on', 'riscando'); auEl().innerHTML = ''; document.body.style.overflow = ''; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
+    document.addEventListener('keydown', (e) => { if (!Aula.on) return; const k = e.key.toLowerCase(), f = { arrowright: () => ACTIONS.aulaVai(1), pagedown: () => ACTIONS.aulaVai(1), ' ': () => ACTIONS.aulaVai(1), arrowleft: () => ACTIONS.aulaVai(-1), pageup: () => ACTIONS.aulaVai(-1), g: ACTIONS.aulaGab, s: () => temSol(Aula.l[Aula.i]) && ACTIONS.aulaSol(), r: ACTIONS.aulaGiz, t: ACTIONS.aulaTempo, '+': () => ACTIONS.aulaZ(3), '-': () => ACTIONS.aulaZ(-3), escape: ACTIONS.aulaSai }[k]; if (f) { e.preventDefault(); e.stopPropagation(); f(); } }, true);
+    window.addEventListener('resize', () => { if (Aula.on) aulaTela(); });
+
     /** Releitura de um PDF guardado: atualiza o texto das questões que já existem. */
     ACTIONS.srvReread = async (id) => {
       const j = state.srvJobs.find((x) => x.id === id); if (!j) return;
@@ -887,6 +1220,7 @@
        9g. DIVISÃO DA IA: quem faz o quê e quanto cada modelo já trabalhou hoje
     ===================================================================== */
     const AI_JOBS = { ler: 'Ler páginas', dificil: 'Páginas difíceis', texto: 'Revisão, assuntos e fórmulas' };
+    ACTIONS.provPreset = (p, url) => { document.getElementById(`cfg${p}Url`).value = url; document.getElementById(`cfg${p}Modelos`).focus(); };
     async function loadAiUsage() {
       const box = document.getElementById('aiUsage'); if (!box || !state.user) return;
       try { state.aiUse = await callServer('apiAiUsage', state.token); } catch (e) { box.innerHTML = `<p class="small mut">Não foi possível ver o uso: ${esc(e.message)}</p>`; return; }
@@ -909,7 +1243,7 @@
       const btn = document.getElementById('btnAiTestAll'); btn.disabled = true; btn.textContent = 'Testando…';
       try {
         const r = await callServer('apiAiTestAll', state.token), ok = r.filter((x) => x.ok).length;
-        toast(ok === r.length ? `Os ${ok} modelos responderam.` : `${ok} de ${r.length} modelos responderam. Sem resposta: ${r.filter((x) => !x.ok).map((x) => x.id).join(', ')}.`, ok ? 'ok' : 'err', 8000); await loadAiUsage();
+        const st = r.filter((x) => x.soTexto).map((x) => x.id); toast(ok === r.length ? `Os ${ok} modelos responderam.${st.length ? ` Só leem texto: ${st.join(', ')}.` : ''}` : `${ok} de ${r.length} modelos responderam. Sem resposta: ${r.filter((x) => !x.ok).map((x) => x.id).join(', ')}.`, ok ? 'ok' : 'err', 8000); await loadAiUsage();
       } catch (e) { toast(e.message, 'err', 7000); } finally { btn.disabled = false; btn.textContent = 'Testar todos'; }
     };
 
@@ -990,6 +1324,147 @@
 
     const goAttr = (f) => `data-act="goBank" data-s0="${esc(JSON.stringify(f))}"`;
 
+    /* =====================================================================
+       VERSÃO 12: COMPLETAR O BANCO
+       Cada prova é uma linha de bolhas, como no cartão: cheia = questão completa.
+    ===================================================================== */
+    const semAcento = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+    /* ---- Assunto pelas palavras do enunciado (peso 3 = quase certeza) ---- */
+    const ASSUNTO_REGRAS = [
+      [['Geometria espacial', 'Sólidos geométricos'], { 3: 'cubinho|paralelepiped|piramide|prisma|esfera|cilindro|planifica|solido|vertices do cubo|cubo|octaedro|tetraedro|poliedro', 2: 'volume|aresta|caixa d.agua|empilha', 1: 'bloco|face' }],
+      [['Geometria plana', 'Geometria'], { 3: 'perimetro|circunferencia|poligono|paralelogramo|trapezio|losango|hexagono|pentagono|octogono|semicirculo|bissetriz|isosceles|equilatero|mediatriz', 2: 'triangulo|retangulo|area d|angulo|quadrado de lado|circulo|raio|diametro|diagonal|segmento|ponto medio|simetria|dobra|quadrados iguais|cartolina|paralela|perpendicular|regiao', 1: 'quadrado|figura|lado|reta|folha' }],
+      [['Probabilidade'], { 3: 'probabilidade|chance de', 2: 'ao acaso|sorte' }],
+      [['Combinatória', 'Contagem', 'Análise combinatória'], { 3: 'de quantas maneiras|de quantos modos|quantas maneiras|quantos caminhos|maneiras diferentes|modos diferentes|quantas senhas|formas diferentes|quantos percursos|quantas possibilidades', 2: 'maneiras|possibilidades|distintas|senha|quantos numeros de|pintar|colorir|trajeto|caminhos', 1: 'escolher|cores' }],
+      [['Porcentagem'], { 3: '%|por cento|porcentagem|percentual', 1: 'desconto|aumento' }],
+      [['Frações'], { 3: 'fracao|fracoes|metade d|um terco|dois tercos|um quarto|tres quartos|terca parte|quarta parte|\\\\d?frac|quintos|tercos', 1: 'metade|restante' }],
+      [['Divisibilidade', 'Múltiplos e divisores', 'Teoria dos números'], { 3: 'divisivel|divisiveis|divisor|multiplo|numero primo|numeros primos|resto da divisao|m[md]c\\b|paridade|numeros? (?:im)?par(?:es)?\\b', 2: 'resto|fatora|quociente', 1: 'primos?\\b|par\\b|impar' }],
+      [['Sistema de numeração', 'Números e algarismos', 'Algarismos'], { 3: 'algarismo|digitos', 2: 'numero de (dois|tres|quatro)|ordem das unidades|numeral' }],
+      [['Sequências', 'Sequências e padrões', 'Padrões'], { 3: 'sequencia|mesmo padrao|padrao|proxima figura|termo da', 2: 'sucessiv|repet|em seguida|continuando|a cada passo', 1: 'primeira linha' }],
+      [['Razão e proporção', 'Proporcionalidade'], { 3: 'proporcional|proporcao|razao entre|em escala|velocidade constante|velocidade media|km/h', 2: 'por hora|receita|torneira|rendimento', 1: 'por minuto|litros' }],
+      [['Gráficos e tabelas', 'Tratamento da informação', 'Estatística'], { 3: 'o grafico|grafico|media aritmetica|media d|mediana|pesquisa', 2: 'tabela|porcentual|medias|media', 1: 'votos' }],
+      [['Álgebra', 'Equações'], { 3: 'equacao|equacoes|polinomio|incognita|sistema de|inequacao|expressao algebrica|x\\s*\\+\\s*y|x\\^\\{?2|x²', 2: 'funcao|coeficiente|raizes|valor de x|o dobro da idade|expressao', 1: 'dobro|triplo|idade' }],
+      [['Lógica', 'Raciocínio lógico', 'Lógica e jogos'], { 3: 'mentiroso|mentiu|mente\\b|diz a verdade|afirmacoes|verdadeir[ao]s?\\b|falsas?\\b|jogador|vence o jogo|estrategia|deduzir', 2: 'tabuleiro|afirmou|balanca|garantir', 1: 'casas|peças|pecas|certeza' }],
+      [['Operações', 'Aritmética', 'Números e operações'], { 3: 'valor da expressao|resultado da conta|adicao|subtracao|multiplicacao|calculadora|soma dos numeros|troco', 2: 'reais|r\\$|soma|produto|gastou|pagou|comprou|custa|preco|diferenca entre', 1: 'quantos|total|quanto' }]
+    ].map(([nomes, p]) => ({ nomes, re: Object.entries(p).map(([w, r]) => [Number(w), new RegExp(`(?<![a-z])(?:${r})`, 'g')]) }));
+    /** Devolve { a, conf } ou null. Só responde quando um assunto se destaca claramente. */
+    function assuntoLocal(q, usados) {
+      const t = ` ${semAcento([q.titulo, q.enunciado, ...(q.itens || []).map((i) => i.texto), ...Object.values(q.alternativas || {})].join(' '))} `;
+      const l = ASSUNTO_REGRAS.map((r) => ({ r, s: r.re.reduce((s, [w, re]) => { const m = new Set(t.match(re) || []); return s + Math.min(3, m.size) * w * w; }, 0) })).sort((a, b) => b.s - a.s);
+      if (l[0].s < 11 || l[0].s < l[1].s * 1.7) return null;
+      const nome = l[0].r.nomes.find((n) => usados?.get(semAcento(n))) || l[0].r.nomes[0];
+      return { a: usados?.get(semAcento(nome))?.nome || nome, conf: l[0].s / (l[0].s + l[1].s) };
+    }
+
+    /* ---- Texto: espaço que faltou e fórmula sem cifrões ---- */
+    const TEX_CMD = 'frac|dfrac|tfrac|sqrt|cdot|times|div|pm|leq|geq|neq|approx|le|ge|ne|pi|alpha|beta|theta|gamma|infty|circ|angle|triangle|overline|widehat|ldots|cdots|dots|left|right|text|mathrm|sum';
+    function texSolto(t) {
+      if (!t.includes('\\')) return t; const re = new RegExp(`\\\\(?:${TEX_CMD})(?![a-zA-Z])`, 'g'); let out = '', pos = 0, m;
+      while ((m = re.exec(t))) {
+        if (m.index < pos) continue;
+        let a = m.index; while (a > pos && /[\d+\-=()^_{}.,/ ]/.test(t[a - 1]) || (a > pos && /[a-zA-Z]/.test(t[a - 1]) && !/[a-zA-ZÀ-ú]/.test(t[a - 2] || ' ') && /[ \d(=+\-^_{\\]/.test(t[a] || ''))) a--;
+        while (/[ ,.]/.test(t[a]) && a < m.index) a++;
+        if (/^[aeoAEO] $/.test(t.slice(a, a + 2)) && !/^\\(?:cdot|times|div|pm|leq|geq|neq|approx|le|ge|ne)(?![a-z])/.test(t.slice(a + 2))) a += 2; // artigo solto não é variável
+        let b = m.index, prof = 0;
+        while (b < t.length) {
+          const c = t[b];
+          if (c === '\\') { const k = t.slice(b).match(/^\\[a-zA-Z]+|^\\./); b += k ? k[0].length : 1; continue; }
+          if (c === '{') prof++; else if (c === '}') { if (!prof) break; prof--; }
+          else if (!prof) { if (/[À-ú]/.test(c)) break; if (/[a-zA-Z]/.test(c)) { if (/[a-zA-ZÀ-ú]/.test(t[b + 1] || '')) break; if (/[aeoAEO]/.test(c) && /\s/.test(t[b - 1] || '') && /\s/.test(t[b + 1] || '')) break; } else if (!/[\d+\-=()^_.,/ <>|]/.test(c)) break; }
+          b++;
+        }
+        if (prof) { out += t.slice(pos, m.index + m[0].length); pos = m.index + m[0].length; continue; } // chave aberta: não arrisca
+        while (b > a && /[ ,.\-]/.test(t[b - 1])) b--;
+        out += `${t.slice(pos, a)}$${t.slice(a, b)}$`; pos = b; re.lastIndex = b;
+      }
+      return out + t.slice(pos);
+    }
+    const COLA = /(^|[\s(])(de|em|com|por|para|são|tem|têm|os|as|dos|das|entre|até|mais|menos|cada|nos|nas|há|tinha|custa|apenas|somente|número|números|página|nível)(\d)/gi, COLA2 = /(\d)(horas?|minutos?|reais|alunos?|metros|dias|anos|pessoas|quadrados|triângulos|números|litros|centímetros|quilômetros|moedas|cartões|bolas|questões|vezes)(?![a-zà-ú])/g;
+    /** Texto arrumado (fora das fórmulas). Não muda palavra nem número. */
+    function arrumaTexto(t) {
+      if (!t) return t;
+      return Formulas.tokens(String(t)).map((k) => (k.t === 'math' ? (k.display ? `$$${k.v}$$` : `$${k.v}$`) : texSolto(k.v).replace(COLA, '$1$2 $3').replace(COLA2, '$1 $2').replace(/([a-zà-ú]{2})([,;])([A-Za-zÀ-ú]{2})/g, '$1$2 $3').replace(/(\S) {2,}(?=\S)/g, '$1 '))).join('');
+    }
+    function consertoDe(q) {
+      const m = { id: q.id }; let n = 0; const p = (k, v) => { if (v !== q[k]) { m[k] = v; n++; } };
+      p('enunciado', arrumaTexto(q.enunciado)); if (q.itens?.length) { const it = q.itens.map((i) => ({ letra: i.letra, texto: arrumaTexto(i.texto) })); if (it.some((x, i) => x.texto !== q.itens[i].texto)) { m.itens = it; n++; } }
+      const al = {}; Object.entries(q.alternativas || {}).forEach(([k, v]) => { const a = arrumaTexto(v); if (a !== v) { al[k] = a; n++; } }); if (Object.keys(al).length) m.alternativas = al;
+      return n ? m : null;
+    }
+
+    /* ---- Situação de cada prova ---- */
+    const Cp = { f: '', nv: '', q: '', mais: 0, ocup: '', reli: new Set() };
+    const CP_FALTA = { gab: 'gabarito', sol: 'solução', fig: 'figura por recortar', ass: 'assunto' };
+    const cpFalta = (q) => [isObjectiveQuestion(q) && !q.gabarito && 'gab', !temSol(q) && 'sol', q.figPendentes?.lista?.length && 'fig', !q.assunto && 'ass'].filter(Boolean);
+    const cpKey = (o) => [String(o.fonte || '').trim() || 'Sem fonte', String(o.ano || ''), String(o.fase || ''), String(o.nivel || '')].join('|');
+    function cpProvas() {
+      const m = new Map();
+      state.questions.forEach((q) => { const f = cpFalta(q); [q, ...(q.tambem || [])].forEach((t) => { const k = cpKey(t); let e = m.get(k); if (!e) { const [fonte, ano, fase, nivel] = k.split('|'); m.set(k, e = { k, fonte, ano, fase, nivel, n: new Map(), extra: 0 }); } const n = parseInt(t.numero, 10); if (n && n <= 60 && !e.n.has(n)) e.n.set(n, { q, f }); else e.extra++; }); });
+      const src = new Map(); (state.srvJobs || []).forEach((j) => { if (!j.temPdf || !['solucoes', 'gabarito'].includes(j.meta?.tipo)) return; const k = cpKey(j.meta); if (!src.has(k)) src.set(k, []); src.get(k).push(j); });
+      return [...m.values()].map((e) => {
+        const mx = Math.max(0, ...e.n.keys()), of = /^obmep/i.test(e.fonte) ? { 1: 20, 2: 6 }[e.fase] : 0; e.total = Math.max(of || 0, mx) || e.extra;
+        e.falta = { q: 0, gab: 0, sol: 0, fig: 0, ass: 0 }; e.cheias = 0; if (mx) for (let i = 1; i <= e.total; i++) { const x = e.n.get(i); if (!x) e.falta.q++; else { x.f.forEach((f) => e.falta[f]++); if (!x.f.length) e.cheias++; } }
+        e.src = (src.get(e.k) || []).filter((j) => (j.meta.tipo === 'gabarito' ? e.falta.gab : e.falta.gab || e.falta.sol)); e.pronta = mx > 0 && !Object.values(e.falta).some(Boolean); e.livro = !mx || !e.ano || e.fase === 'Única' && e.extra > e.n.size; return e;
+      }).filter((e) => e.n.size > 1).sort((a, b) => b.ano.localeCompare(a.ano) || a.fonte.localeCompare(b.fonte) || a.fase.localeCompare(b.fase) || a.nivel.localeCompare(b.nivel));
+    }
+    function cpUsados() { const m = new Map(); state.questions.forEach((q) => { if (!q.assunto) return; const k = semAcento(q.assunto); m.has(k) ? m.get(k).c++ : m.set(k, { nome: q.assunto, c: 1 }); }); return m; }
+    const cpPct = () => { const Q = state.questions; return Q.length ? Q.filter((q) => !cpFalta(q).length).length / Q.length : 0; };
+    /** O que dá para resolver já, sem gastar IA. */
+    function cpSemIa(provas) {
+      const us = cpUsados(), txt = state.questions.map(consertoDe).filter(Boolean), ass = state.questions.filter((q) => !q.assunto).map((q) => { const a = assuntoLocal(q, us); return a && { id: q.id, assunto: a.a }; }).filter(Boolean);
+      const pdf = [...new Set(provas.flatMap((e) => e.src))].filter((j) => !Cp.reli.has(j.id)); return { txt, ass, pdf };
+    }
+    function renderCompletar() {
+      const box = document.getElementById('cpBox'); if (!box) return; const Q = state.questions, all = cpProvas(), L = cpSemIa(all); Cp.L = L; Cp.all = all;
+      if (!Q.length) { box.innerHTML = '<div class="empty-state"><h3>O banco ainda está vazio</h3><p>Envie os PDFs das provas e das soluções. Pode escolher todos de uma vez.</p><button type="button" class="btn btn-accent" data-act="cpEnviar">Escolher PDFs</button></div>'; return; }
+      const c = { gab: 0, sol: 0, fig: 0, ass: 0 }; let ok = 0; Q.forEach((q) => { const f = cpFalta(q); if (!f.length) ok++; f.forEach((k) => c[k]++); });
+      const tarefa = (k, n, t, d, b) => (n ? `<li><b>${n}</b><div><strong>${t}</strong><p>${d}</p></div><button type="button" class="btn btn-sm" data-act="cpFaz" data-s0="${k}" ${Cp.ocup ? 'disabled' : ''}>${Cp.ocup === k ? 'Fazendo…' : b}</button></li>` : '');
+      const F = Cp.fax, nF = F ? F.lixo + F.ident + F.sol + F.imps : 0;
+      const li = [tarefa('fax', nF, nF === 1 ? 'erro de importação para arrumar' : 'erros de importação para arrumar', F ? [F.lixo && `${plural(F.lixo, 'questão falsa', 'questões falsas')} (texto de solução)`, F.ident && `${plural(F.ident, 'questão', 'questões')} com fase, nível ou ano trocado`, F.sol && `${plural(F.sol, 'solução', 'soluções')} de outra prova`, F.imps && `${plural(F.imps, 'PDF guardado', 'PDFs guardados')} com o tipo errado`].filter(Boolean).join('; ') + '.' : '', 'Arrumar'), tarefa('txt', L.txt.length, L.txt.length === 1 ? 'questão com texto a arrumar' : 'questões com texto a arrumar', 'Espaço que faltou e fórmula que apareceu como código. Nenhuma palavra ou número muda.', 'Arrumar'), tarefa('ass', L.ass.length, L.ass.length === 1 ? 'questão com assunto reconhecido' : 'questões com assunto reconhecido', `Pelas palavras do enunciado.${c.ass > L.ass.length ? ` Outras ${c.ass - L.ass.length} ficaram em dúvida e não são mexidas.` : ''}`, 'Classificar'), tarefa('pdf', L.pdf.length, L.pdf.length === 1 ? 'PDF guardado para reler' : 'PDFs guardados para reler', 'Soluções e gabaritos que você já enviou e que ainda têm resposta para dar.', 'Reler')].join('');
+      const f = { '': () => true, q: (e) => e.falta.q, gab: (e) => e.falta.gab, sol: (e) => e.falta.sol, fig: (e) => e.falta.fig, ok: (e) => e.pronta }, vis = all.filter((e) => f[Cp.f](e) && (!Cp.nv || e.nivel === Cp.nv)), lim = 24 + Cp.mais * 36;
+      const chip = (k, t) => `<button type="button" class="seg-btn ${Cp.f === k ? 'on' : ''}" data-act="cpFiltro" data-s0="${k}">${t} <b>${all.filter(f[k]).length}</b></button>`;
+      const linha = (e) => { const fl = [e.falta.q && plural(e.falta.q, 'questão', 'questões'), e.falta.gab && plural(e.falta.gab, 'gabarito', 'gabaritos'), e.falta.sol && plural(e.falta.sol, 'solução', 'soluções'), e.falta.fig && plural(e.falta.fig, 'figura', 'figuras')].filter(Boolean);
+        return `<article class="cp-r"><div class="cp-t">${lvBadge(/^[123]$/.test(e.nivel) ? e.nivel : '')}<div><b>${esc(e.fonte)} ${esc(e.ano)}</b><span>${e.fase ? (/^\d$/.test(e.fase) ? `${e.fase}ª fase` : `Fase ${esc(e.fase.toLowerCase())}`) : ''}</span></div></div>
+          <div class="cp-b">${Array.from({ length: Math.min(60, e.total) }, (_, i) => { const x = e.n.get(i + 1), t = !x ? 'não está no banco' : x.f.length ? `falta ${x.f.map((k) => CP_FALTA[k]).join(', ')}` : 'completa'; return x ? `<button type="button" class="cp-o ${x.f.length ? 'me' : 'ch'}" style="--p:${100 - x.f.length * 25}%" data-act="cpAbre" data-s0="${esc(x.q.id)}" title="Questão ${i + 1}: ${t}" aria-label="Questão ${i + 1}: ${t}">${i + 1}</button>` : `<span class="cp-o" title="Questão ${i + 1}: ${t}">${i + 1}</span>`; }).join('')}</div>
+          <div class="cp-x">${e.pronta ? '<span class="chip ok">Completa</span>' : `<span class="small mut">${fl.length ? `Falta: ${fl.join(', ')}` : 'Falta assunto'}</span>${e.src.some((j) => !Cp.reli.has(j.id)) ? `<button type="button" class="btn btn-xs" data-act="cpRele" data-s0="${esc(e.k)}">Reler o PDF</button>` : e.falta.gab || e.falta.sol || e.falta.q ? `<button type="button" class="btn btn-xs btn-soft" data-act="cpEnviar" data-s0="${esc(e.k)}">Enviar PDF</button>` : ''}`}</div></article>`; };
+      box.innerHTML = `<section class="cp-topo"><div class="cp-g" style="--p:${Math.round(ok / Q.length * 100)}" role="img" aria-label="${Math.round(ok / Q.length * 100)}% das questões completas"><b>${Math.round(ok / Q.length * 100)}%</b></div><div><h2>${ok} de ${plural(Q.length, 'questão completa', 'questões completas')}</h2><p>Completa é a que tem gabarito, solução, assunto e figuras no lugar.</p><ul class="cp-c">${[['gab', 'sem gabarito', { fStatus: 'semgab' }], ['sol', 'sem solução', { fStatus: 'semsol' }], ['ass', 'sem assunto', { fAssunto: '-' }]].map(([k, t, g]) => (c[k] ? `<li><button type="button" ${goAttr(g)}><b>${c[k]}</b> ${t}</button></li>` : '')).join('')}${c.fig ? `<li><button type="button" data-act="switchTab" data-s0="recortes"><b>${c.fig}</b> com figura por recortar</button></li>` : ''}</ul></div></section>
+        ${li ? `<section class="card cp-l"><div class="home-h"><h2>Dá para resolver agora, sem gastar IA</h2>${[L.txt, L.ass, L.pdf].filter((x) => x.length).length > 1 ? `<button type="button" class="btn btn-accent" data-act="cpFaz" data-s0="tudo" ${Cp.ocup ? 'disabled' : ''}>${Cp.ocup ? 'Fazendo…' : 'Fazer tudo'}</button>` : ''}</div><ul>${li}</ul></section>` : ''}
+        <section class="cp-p"><div class="home-h"><h2>Prova por prova</h2><p class="cp-leg"><span class="cp-o ch"></span>completa <span class="cp-o me" style="--p:50%"></span>falta algo <span class="cp-o"></span>não está no banco</p></div>
+        <div class="cp-f"><div class="seg">${chip('', 'Todas')}${chip('q', 'Falta questão')}${chip('gab', 'Falta gabarito')}${chip('sol', 'Falta solução')}${chip('fig', 'Falta figura')}${chip('ok', 'Completas')}</div><select class="select" data-change="cpNivel" data-s0="@value" aria-label="Nível"><option value="">Todos os níveis</option>${[1, 2, 3].map((n) => `<option value="${n}" ${Cp.nv === String(n) ? 'selected' : ''}>Nível ${n}</option>`).join('')}</select></div>
+        ${vis.length ? vis.slice(0, lim).map((e, i) => `${!i || vis[i - 1].ano !== e.ano ? `<h3 class="cp-a">${esc(e.ano || 'Sem ano')}</h3>` : ''}${linha(e)}`).join('') : '<p class="empty-note">Nenhuma prova com este filtro.</p>'}${vis.length > lim ? `<button type="button" class="btn" data-act="cpMais">Mostrar mais ${Math.min(36, vis.length - lim)} de ${vis.length - lim}</button>` : ''}</section>`;
+    }
+    const cpVivo = () => { if (document.getElementById('view-completar')?.classList.contains('active')) renderCompletar(); };
+    ACTIONS.cpFiltro = (k) => { Cp.f = k; Cp.mais = 0; renderCompletar(); }; ACTIONS.cpNivel = (v) => { Cp.nv = v; renderCompletar(); }; ACTIONS.cpMais = () => { Cp.mais++; renderCompletar(); };
+    ACTIONS.cpAbre = (id) => abreQ(id);
+    async function cpLote(lista, motivo) {
+      let n = 0; for (let i = 0; i < lista.length; i += 60) { const l = lista.slice(i, i + 60), r = await callServer('apiAjustaLote', state.token, l, motivo), ok = new Set(r.ids); n += r.mudou; l.forEach((m) => { if (!ok.has(m.id)) return; const q = state.questions.find((x) => x.id === m.id); if (!q) return; ['enunciado', 'assunto', 'itens'].forEach((k) => { if (m[k]) q[k] = m[k]; }); if (m.alternativas) q.alternativas = { ...q.alternativas, ...m.alternativas }; }); }
+      return n;
+    }
+    /** Relê, neste navegador e sem IA, PDFs de soluções e gabaritos que já estão no Drive. */
+    function cpRele(l) {
+      l.forEach((j) => { Cp.reli.add(j.id); state.impJobs.unshift({ id: uid(), kind: 'pdf', nome: j.nome, size: j.size, importId: j.id, file: { name: j.nome, size: j.size, type: 'application/pdf', arrayBuffer: () => downloadImportPdf(j.id) }, relida: true,
+        meta: { ...j.meta, pags: '', tier: 'fast', skipBlank: true, previewFirst: false, autoIdent: false, skipDup: true, atualizar: false, solRec: true, solTrocar: false, semIa: true, background: false }, status: 'fila', feitos: 0, total: 0, questoes: 0, skipped: 0, fontWarnings: 0, erroMsg: '', cancelado: false, showThumbs: false, elapsedSec: null, pages: [], ident: null }); });
+      renderQueue(); updateBadges(); processQueue().then(cpVivo); toast(`${plural(l.length, 'PDF entrou', 'PDFs entraram')} na fila. Deixe esta aba aberta; o andamento aparece no alto.`, 'ok', 7000);
+    }
+    ACTIONS.cpRele = (k) => { const e = Cp.all.find((x) => x.k === k); if (e) { cpRele(e.src.filter((j) => !Cp.reli.has(j.id))); renderCompletar(); } };
+    async function cpFaxina() { if (Cp.faxOn) return; Cp.faxOn = true; try { Cp.fax = await callServer('apiFaxina', state.token, false); cpVivo(); } catch (e) { console.warn('Faxina:', e); } finally { Cp.faxOn = false; } }
+    ACTIONS.cpFaz = async (k) => {
+      if (k === 'fax') {
+        const F = Cp.fax, ex = [...F.exemplos.ident, ...F.exemplos.lixo.map((x) => `${x} → lixeira`)].slice(0, 5);
+        if (Cp.ocup || !await askConfirm({ title: 'Arrumar as importações com erro?', message: `O nome do arquivo diz de que prova cada um é. ${F.lixo ? `${plural(F.lixo, 'questão vai', 'questões vão')} para a lixeira por 7 dias. ` : ''}O resto pode ser desfeito no Revisor. Questões que você revisou à mão não mudam.${ex.length ? ` Exemplos: ${ex.join('; ')}.` : ''}`, confirmLabel: 'Arrumar' })) return;
+        Cp.ocup = 'fax'; renderCompletar(); try { await callServer('apiFaxina', state.token, true); Cp.fax = null; Cp.reli.clear(); await refreshQuestionsFromServer(); await loadServerImports(); toast('Importações arrumadas. Agora use "Reler" para trazer as soluções dos PDFs guardados.', 'ok', 8000); } catch (e) { toast(e.message, 'err', 7000); } finally { Cp.ocup = ''; renderCompletar(); cpFaxina(); } return;
+      }
+      const L = Cp.L; if (Cp.ocup) return; Cp.ocup = k; renderCompletar();
+      try {
+        const msg = [];
+        if ((k === 'txt' || k === 'tudo') && L.txt.length) msg.push(plural(await cpLote(L.txt, 'Espaços e fórmulas arrumados, sem mudar palavras'), 'texto arrumado', 'textos arrumados'));
+        if ((k === 'ass' || k === 'tudo') && L.ass.length) msg.push(plural(await cpLote(L.ass, 'Assunto reconhecido pelas palavras do enunciado'), 'assunto preenchido', 'assuntos preenchidos'));
+        if ((k === 'pdf' || k === 'tudo') && L.pdf.length) cpRele(L.pdf);
+        if (msg.length) toast(`${msg.join(' e ')}. Para desfazer: Revisor.`, 'ok', 7000);
+      } catch (e) { toast(e.message, 'err', 7000); } finally { Cp.ocup = ''; renderBank(); renderCompletar(); }
+    };
+    ACTIONS.cpEnviar = () => { const i = document.createElement('input'); i.type = 'file'; i.multiple = true; i.accept = '.pdf,image/*'; i.onchange = () => { if (!i.files.length) return; switchTab('importar'); document.getElementById('optAutoIdent').checked = true; enqueueFiles(i.files); }; i.click(); };
+
     function homeTodo() {
       const Q = state.questions, count = (fn) => Q.filter(fn).length, out = [];
       const add = (n, um, varios, btn, attr, cls = '') => { if (n) out.push({ n, t: n === 1 ? um : varios, btn, attr, cls }); };
@@ -1039,7 +1514,8 @@
       const fase = (k, t, d, total) => `<button type="button" class="fase-btn" data-act="homeExam" data-s0="${k}" ${total ? '' : 'disabled'}><b>${t}</b><span>${d}</span><small>${total ? `${plural(total, 'disponível', 'disponíveis')} no banco` : 'Nenhuma no banco'}</small></button>`;
       document.getElementById('view-inicio').classList.add('com-folhas');
       const ANOS = ['6º e 7º ano', '8º e 9º ano', 'Ensino Médio'];
-      box.innerHTML = `
+      setTimeout(fundoPinta);
+      box.innerHTML = `<section class="card" id="foraBox" style="display:none"></section>
         <section class="hero fl-${nv}">
           <div><p class="fh-o">${esc(document.getElementById('homeHi').textContent)}</p><h1 class="fh-t">Montar a prova do nível ${nv}</h1><p>${ANOS[Number(nv) - 1]}. Toque em outra folha para trocar o nível. O app varia os assuntos e evita questões já usadas.</p>
             <div class="fase-pick">${fase('1', '1ª fase', '20 questões objetivas', has(true))}${fase('2', '2ª fase', '6 questões discursivas', has(false))}</div></div>
@@ -1047,7 +1523,7 @@
         </section>
         <div class="home-duo">
           ${ex.length ? `<section class="card home-now"><h2>Simulado em andamento</h2><p>${plural(ex.length, 'questão', 'questões')} em ${esc(document.getElementById('eTitulo').value || 'prova sem título')}</p><button type="button" class="btn btn-accent" data-act="switchTab" data-s0="simulado">Continuar</button></section>` : ''}
-          <section class="card home-todo"><h2>Para resolver</h2>${todo.length ? `<ul>${todo.map((x) => `<li><b class="${x.cls}">${x.n}</b><span>${x.t}</span><button type="button" class="btn btn-xs" ${x.attr}>${x.btn}</button></li>`).join('')}</ul>` : '<p class="mut small">Nada pendente: todas as questões estão completas.</p>'}</section>
+          <section class="card home-todo"><div class="home-h"><h2>Para resolver</h2>${canEdit() && state.questions.length ? `<button type="button" class="cp-m" data-act="switchTab" data-s0="completar"><span class="cp-o me" style="--p:${Math.round(cpPct() * 100)}%"></span>Banco ${Math.round(cpPct() * 100)}% completo</button>` : ''}</div>${todo.length ? `<ul>${todo.map((x) => `<li><b class="${x.cls}">${x.n}</b><span>${x.t}</span><button type="button" class="btn btn-xs" ${x.attr}>${x.btn}</button></li>`).join('')}</ul>` : '<p class="mut small">Nada pendente: todas as questões estão completas.</p>'}</section>
         </div>
         <section class="card"><div class="home-h"><h2>O que há no banco</h2><span class="small mut">Clique em um número para ver as questões</span></div>${homeMap()}</section>
         ${saved.length ? `<section class="card"><div class="home-h"><h2>Meus simulados</h2><button type="button" class="btn btn-xs btn-soft" data-act="switchTab" data-s0="simulados">Ver todos</button></div><ul class="home-saved">${saved.map((s) => `<li><button type="button" data-act="openSaved" data-s0="${esc(s.id)}"><b>${esc(s.nome)}</b><span class="small mut">${plural((s.questionIds || []).length, 'questão', 'questões')}${s.compartilhado ? ' · compartilhado' : ''}</span></button></li>`).join('')}</ul></section>` : ''}`;
@@ -1180,7 +1656,7 @@
       populateModelSelect('cfgModelFast', [], s.modelFast || '');
       populateModelSelect('cfgModelPro', [], s.modelPro || '');
       populateModelSelect('cfgModelTexto', [], s.modelTexto || '');
-      document.getElementById('cfgParalelo').checked = s.paralelo !== false; document.getElementById('cfgP2Url').value = s.p2Url || ''; document.getElementById('cfgP2Modelos').value = s.p2Modelos || ''; document.getElementById('cfgP2Texto').value = s.p2Texto || ''; document.getElementById('cfgP2Papel').value = s.p2Papel || 'revisao'; document.getElementById('cfgP2Key').value = ''; document.getElementById('cfgP2Status').textContent = s.p2HasKey ? '(salva)' : '';
+      document.getElementById('cfgParalelo').checked = s.paralelo !== false; document.getElementById('cfgP2Url').value = s.p2Url || ''; document.getElementById('cfgP2Modelos').value = s.p2Modelos || ''; document.getElementById('cfgP2Texto').value = s.p2Texto || ''; document.getElementById('cfgP2Papel').value = s.p2Papel || 'revisao'; document.getElementById('cfgP2Key').value = ''; document.getElementById('cfgP2Status').textContent = s.p2HasKey ? '(salva)' : ''; document.getElementById('cfgP3Url').value = s.p3Url || ''; document.getElementById('cfgP3Modelos').value = s.p3Modelos || ''; document.getElementById('cfgP3Texto').value = s.p3Texto || ''; document.getElementById('cfgP3Key').value = ''; document.getElementById('cfgP3Status').textContent = s.p3HasKey ? '(salva)' : '';
       loadAiUsage();
       document.getElementById('cfgDisableFontFace').checked = Boolean(s.disableFontFace);
       document.getElementById('cfgUseSystemFonts').checked = Boolean(s.useSystemFonts);
@@ -1394,6 +1870,7 @@
       document.getElementById('btnLogout').addEventListener('click', async () => {
         const tok = state.token;
         closeModal('modalAccount');
+        if (Fila.l.length) { Fila.mostra(); await Promise.race([Fila.limpa(), new Promise((r) => setTimeout(r, 25000))]); if (Fila.l.length && !await askConfirm({ title: 'Sair com mudanças não gravadas?', message: 'Algumas mudanças ainda não chegaram ao servidor e serão perdidas.', confirmLabel: 'Sair assim mesmo', danger: true })) return; Fila.l = []; }
         saveToken('', false); WsCache.limpar();
         try { if (tok) await callServer('apiLogout', tok); } catch {}
         state.user = null;
@@ -1478,12 +1955,7 @@
       });
       drop.addEventListener('drop', (e) => enqueueFiles(e.dataTransfer.files));
 
-      document.getElementById('btnClearDoneJobs').addEventListener('click', () => {
-        const done = state.impJobs.filter((j) => j.status === 'done' || j.status === 'cancelado');
-        done.forEach((j) => { j.pages.forEach((p) => state.pageCache.delete(p.cacheKey)); releaseJob(j); });
-        state.impJobs = state.impJobs.filter((j) => j.status !== 'done' && j.status !== 'cancelado');
-        renderQueue(); updateBadges();
-      });
+      document.getElementById('btnClearDoneJobs').addEventListener('click', () => impLimpa());
 
       // Backups Google Drive e JSON local
       const openDriveModal = () => { openModal('modalDriveBackup'); loadDriveBackupsList(); };
@@ -1638,22 +2110,19 @@
             tipo: document.getElementById('mqTipo').value,
             itens: document.getElementById('mqTipo').value === 'discursiva' ? parseItens(document.getElementById('mqItens').value) : [],
             figuras: state.editFigs.map((f, i) => f.dataUrl
-              ? { dataUrl: f.dataUrl, papel: f.papel, ref: f.ref || '', ordem: i + 1, cm: f.cm || null, w: f.w || null, h: f.h || null, pagina: f.pagina ?? null, caixa: f.caixa || null, rot: f.rot || 0, pos: f.pos || '' }
-              : { fileId: f.fileId, papel: f.papel, ref: f.ref || '', ordem: i + 1, cm: f.cm || null, w: f.w || null, h: f.h || null, pagina: f.pagina ?? null, caixa: f.caixa || null, rot: f.rot || 0, pos: f.pos || '', auto: Boolean(f.auto) }),
+              ? { dataUrl: f.dataUrl, papel: f.papel, ref: f.ref || '', ordem: i + 1, cm: f.cm || null, w: f.w || null, h: f.h || null, pagina: f.pagina ?? null, caixa: f.caixa || null, txt: f.txt || undefined, imp: f.imp || undefined, rot: f.rot || 0, pos: f.pos || '' }
+              : { fileId: f.fileId, papel: f.papel, ref: f.ref || '', ordem: i + 1, cm: f.cm || null, w: f.w || null, h: f.h || null, pagina: f.pagina ?? null, caixa: f.caixa || null, txt: f.txt || undefined, imp: f.imp || undefined, rot: f.rot || 0, pos: f.pos || '', auto: Boolean(f.auto) }),
             originFile: state.editOriginMeta?.originFile,
             originPage: state.editOriginMeta?.originPage,
             importId: state.editImportId || undefined
           };
-          const saved = await callServer('apiSaveQuestion', state.token, payload);
-          (saved.figuras || []).forEach((f, i) => { const src = state.editFigs[i]?.dataUrl; if (f.fileId && src) state.figCache.set(f.fileId, src); });
-          const prevQ = state.questions.find((x) => x.id === saved.id);
-          if (prevQ?._pageCacheKey) { saved._pageCacheKey = prevQ._pageCacheKey; saved._jobId = prevQ._jobId; }
-          const idx = state.questions.findIndex((x) => x.id === saved.id);
-          if (idx >= 0) state.questions[idx] = saved; else state.questions.unshift(saved);
+          if (!payload.enunciado && !payload.itens.length && !Object.values(payload.alternativas).some(Boolean) && !payload.figuras.length) throw new Error('Informe o enunciado, os itens (a, b, c…), as alternativas ou uma figura.');
+          const img = {}; payload.id = payload.id || uid(); payload.figuras = payload.figuras.map((f) => { if (!f.dataUrl) return { ...f, fileId: Fila.id(f.fileId) }; const { dataUrl, ...r } = f; r.fileId = Fila.nova(dataUrl); img[r.fileId] = dataUrl; return r; });
+          Object.keys(payload).forEach((k) => { if (payload[k] === undefined) delete payload[k]; }); Fila.questao(payload, img);
           closeModal('modalQuestion'); renderBank(); renderExam(); updateBadges();
-          toast('Salvo na Planilha!', 'ok');
+          toast(existingId ? 'Questão atualizada.' : 'Questão criada.', 'ok');
         } catch (err) { toast(err.message, 'err'); }
-        finally { btn.disabled = false; btn.textContent = 'Salvar na Planilha'; }
+        finally { btn.disabled = false; btn.textContent = 'Salvar'; }
       });
 
       // Simulado
@@ -1783,6 +2252,7 @@
             modelPro: document.getElementById('cfgModelPro').value.trim(),
             modelReserve: document.getElementById('cfgModelReserve').value.trim(), modelTexto: document.getElementById('cfgModelTexto').value.trim(), paralelo: document.getElementById('cfgParalelo').checked,
             p2Url: document.getElementById('cfgP2Url').value.trim(), p2Modelos: document.getElementById('cfgP2Modelos').value.trim(), p2Texto: document.getElementById('cfgP2Texto').value.trim(), p2Papel: document.getElementById('cfgP2Papel').value, p2Key: document.getElementById('cfgP2Key').value.trim(),
+            p3Url: document.getElementById('cfgP3Url').value.trim(), p3Modelos: document.getElementById('cfgP3Modelos').value.trim(), p3Texto: document.getElementById('cfgP3Texto').value.trim(), p3Key: document.getElementById('cfgP3Key').value.trim(),
             autoDetectFigures: document.getElementById('cfgAutoDetect').checked,
             cropScale: Number(document.getElementById('cfgCropScale').value) || 3,
             disableFontFace: document.getElementById('cfgDisableFontFace').checked,

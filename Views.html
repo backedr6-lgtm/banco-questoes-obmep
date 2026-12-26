@@ -1,3 +1,4 @@
+<i hidden data-primo="12.0"></i>
   <!-- ===================================================================
        TELA DE CARREGAMENTO / LOGIN (VALIDADO NO SERVIDOR APPS SCRIPT)
   ==================================================================== -->
@@ -9,7 +10,7 @@
         <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
         <div>
           <div class="auth-nome app-nome">Primo</div>
-          <div class="small mut">Banco de questões &amp; provas em um só lugar</div>
+          <div class="small mut">Treino para olimpíadas de Matemática</div>
         </div>
       </div>
 
@@ -97,7 +98,8 @@
 
     <div id="examDock" role="status"><span></span><button type="button" class="btn btn-accent btn-sm" data-act="switchTab" data-s0="simulado">Ver simulado</button></div>
     <main class="container">
-      <div id="subBox"><nav class="subnav" data-g="simulados" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="simulados" data-t="simulados">Meus simulados</button><button type="button" data-act="switchTab" data-s0="simulado" data-t="simulado">Montar <span class="tab-badge" id="badgeExam">0</span></button><button type="button" data-act="switchTab" data-s0="cartoes" data-t="cartoes">Cartões-resposta</button></nav><nav class="subnav" data-g="banco" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="banco" data-t="banco">Banco</button><button type="button" data-act="switchTab" data-s0="solucoes" data-t="solucoes">Soluções</button><button type="button" data-act="switchTab" data-s0="revisor" data-t="revisor" data-role="editor">Revisor</button></nav><nav class="subnav" data-g="importar" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="importar" data-t="importar">Enviar PDF <span class="tab-badge" id="badgeQueue">0</span></button><button type="button" data-act="switchTab" data-s0="recortes" data-t="recortes">Recortar figuras <span class="tab-badge" id="badgeRec" style="display:none">0</span></button></nav><nav class="subnav" data-g="config" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="config" data-t="config">Ajustes</button><button type="button" data-act="switchTab" data-s0="usuarios" data-t="usuarios">Usuários</button></nav></div>
+      <div id="topo"><button type="button" class="busca-b" data-act="busca" aria-label="Buscar em tudo"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Buscar questões, simulados, turmas ou telas</span><kbd>Ctrl K</kbd></button><button type="button" id="impPill" data-act="impVer"></button></div>
+      <div id="subBox"><nav class="subnav" data-g="simulados" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="simulados" data-t="simulados">Meus simulados</button><button type="button" data-act="switchTab" data-s0="simulado" data-t="simulado">Montar <span class="tab-badge" id="badgeExam">0</span></button><button type="button" data-act="switchTab" data-s0="cartoes" data-t="cartoes">Cartões-resposta</button></nav><nav class="subnav" data-g="banco" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="banco" data-t="banco">Banco</button><button type="button" data-act="switchTab" data-s0="completar" data-t="completar" data-role="editor">Completar</button><button type="button" data-act="switchTab" data-s0="solucoes" data-t="solucoes">Soluções</button><button type="button" data-act="switchTab" data-s0="revisor" data-t="revisor" data-role="editor">Revisor</button></nav><nav class="subnav" data-g="importar" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="importar" data-t="importar">Enviar PDF <span class="tab-badge" id="badgeQueue">0</span></button><button type="button" data-act="recTipo" data-s0="q" data-t="recortes">Figuras das questões <span class="tab-badge" id="badgeRec" style="display:none">0</span></button><button type="button" data-act="recTipo" data-s0="sol" data-t="recortes-sol">Figuras das soluções <span class="tab-badge" id="badgeRecSol" style="display:none">0</span></button></nav><nav class="subnav" data-g="config" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="config" data-t="config">Ajustes</button><button type="button" data-act="switchTab" data-s0="usuarios" data-t="usuarios">Usuários</button></nav></div>
       <section id="view-simulados" class="view">
         <div class="section-head"><div><h1 class="section-title">Meus simulados</h1></div><div class="section-actions"><input class="input sim-busca" type="search" placeholder="Buscar simulado" aria-label="Buscar simulado" data-live="simBusca"><button type="button" class="btn btn-accent" data-act="simNovo">Novo simulado</button></div></div>
         <div id="simsBox"></div>
@@ -119,13 +121,9 @@
         <div class="section-head">
           <div>
             <h1 class="section-title">Importar provas, gabaritos ou listas</h1>
-            <p class="section-sub">Envie PDFs ou imagens: o app identifica o tipo, separa questões, soluções e gabaritos e guarda tudo na Planilha e no Google Drive. As figuras são recortadas sozinhas; para ajustar, use “Recortar figuras”, aqui em cima.</p>
+            <p class="section-sub">O app separa questões, soluções e gabaritos e recorta as figuras. Os ajustes de recorte ficam nas abas ao lado.</p>
           </div>
           <div class="section-actions">
-            <button type="button" class="btn btn-sm btn-soft" id="btnClearDoneJobs">
-              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
-              Limpar concluídos
-            </button>
             <button type="button" class="btn btn-sm" id="btnOpenDriveImport">
               <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
               Importar backup do Drive
@@ -232,7 +230,7 @@
           </div></details>
         </div>
 
-        <div class="import-step-label" style="margin:22px 4px 10px"><span>Andamento</span><span class="tiny mut" style="margin-left:8px">Importações no servidor e neste navegador, em páginas</span></div>
+        <div class="import-step-label" style="margin:22px 4px 10px"><span>Andamento</span><span class="tiny mut" id="impSub"></span><button type="button" class="btn btn-sm" id="btnClearDoneJobs" style="margin-left:auto;display:none">Limpar lista</button></div>
         <div id="serverImports" class="card" style="display:none;padding:16px;margin-bottom:14px"></div>
         <div id="impQueue" class="queue-list"></div>
       </section>
@@ -241,7 +239,7 @@
            2. ABA: BANCO DE QUESTÕES
       ================================================================ -->
       <section id="view-recortes" class="view">
-        <div class="section-head"><div><h1 class="section-title">Recortes</h1><p class="section-sub">Uma questão por vez: veja o enunciado, as figuras dela e abra a página original para recortar. O que você salva vai direto para o banco.</p></div>
+        <div class="section-head"><div><h1 class="section-title" id="recTit">Figuras das questões</h1><p class="section-sub" id="recSub"></p></div>
           <div class="section-actions" style="min-width:min(300px,100%)"><input id="recSearch" class="input" type="search" placeholder="Buscar por número, texto ou arquivo" aria-label="Buscar questão" /></div></div>
         <div class="card" style="padding:16px"><div id="recBox"></div></div>
         <input type="file" id="recFile" accept="application/pdf" style="display:none" />
@@ -372,6 +370,7 @@
           </div>
           <div class="section-actions">
             <button type="button" class="btn btn-soft only-small" data-act="goPreview">Ver prévia</button>
+            <button type="button" class="btn btn-soft" data-act="aulaSim">Projetar</button>
             <button type="button" class="btn btn-soft" id="btnExportTxt">
               <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>
               TXT
@@ -596,6 +595,11 @@
         </div>
       </section>
 
+      <section id="view-completar" class="view">
+        <div class="section-head"><div><h1 class="section-title">Completar o banco</h1><p class="section-sub">Veja o que falta em cada prova. Clique numa bolha para abrir a questão.</p></div>
+          <div class="section-actions"><button type="button" class="btn btn-accent" data-act="cpEnviar">Enviar PDFs</button></div></div>
+        <div id="cpBox"></div>
+      </section>
       <section id="view-turmas" class="view">
         <div class="section-head"><div><h1 class="section-title">Turmas</h1><p class="section-sub">Cada pessoa vê só as próprias turmas e as que alguém dividiu com ela.</p></div>
           <div class="section-actions"><button type="button" class="btn" data-act="turmaImport">Trazer de uma planilha</button><button type="button" class="btn btn-accent" data-act="turmaNova">Criar turma</button></div></div>
@@ -610,6 +614,8 @@
       <section id="view-revisor" class="view">
         <div class="section-head"><div><h1 class="section-title">Revisor automático</h1><p class="section-sub">Confere o banco no servidor, mesmo com o app fechado: tira soluções que entraram como questão e as liga à questão certa, separa itens e alternativas, preenche o que falta e arruma fórmulas. Tudo fica no histórico e pode ser desfeito.</p></div>
           <div class="section-actions"><button type="button" class="btn btn-soft" data-act="switchTab" data-s0="banco">Voltar ao banco</button></div></div>
+        <div class="seg" id="revVistas" style="justify-self:start;margin-bottom:14px"><button type="button" class="seg-btn on" data-act="revVista" data-s0="questoes">Questões</button><button type="button" class="seg-btn" data-act="revVista" data-s0="solucoes">Soluções</button></div>
+        <div id="confBox" style="display:none;gap:14px"></div>
         <div id="agBox" style="display:grid;gap:14px"><div class="empty-note">Carregando…</div></div>
       </section>
 
@@ -720,6 +726,7 @@
         </div>
 
         <div class="cfg-grid">
+          <div class="card"><h2 style="margin:0 0 12px">Saúde do app</h2><div id="dgBox"><p class="mut small" style="margin:0 0 12px">Confere os arquivos, a planilha, o Drive, a IA e o backup.</p><button type="button" class="btn btn-accent" data-act="diagnostico">Verificar agora</button></div></div>
           <!-- Motor IA -->
           <div class="card" style="display:grid;gap:14px">
             <div class="card-head" style="margin-bottom:0">
@@ -768,9 +775,15 @@
               <div class="field"><label for="cfgModelTexto">Revisão, assuntos e fórmulas</label><select id="cfgModelTexto" class="select"></select></div>
               <label class="switch-row"><input type="checkbox" id="cfgParalelo" checked /> Dividir as páginas entre Gemini e Gemma ao mesmo tempo</label>
               <details class="ai-rest"><summary class="small">Modelo secundário (OpenRouter, Groq…)</summary><div class="fold" style="padding-top:8px">
+                <p class="small mut" style="grid-column:1/-1;margin:0">Preencher o endereço: <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P2" data-s1="https://openrouter.ai/api/v1">OpenRouter</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P2" data-s1="https://integrate.api.nvidia.com/v1">NVIDIA</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P2" data-s1="https://api.groq.com/openai/v1">Groq (só texto)</button></p>
                 <div class="field"><label for="cfgP2Url">Endereço da API (compatível com OpenAI)</label><input id="cfgP2Url" class="input" type="url" placeholder="https://api.groq.com/openai/v1" /></div>
-                <div class="field"><label for="cfgP2Papel">O que ele faz</label><select id="cfgP2Papel" class="select"><option value="revisao">Revisões, assuntos e fórmulas (recomendado)</option><option value="tudo">Revisões e também metade das importações</option><option value="reserva">Só quando o principal falhar</option></select></div><div class="field"><label for="cfgP2Modelos">Modelos que leem imagem, separados por vírgula</label><input id="cfgP2Modelos" class="input" placeholder="nvidia/nemotron-3.5-super-vl:free" /></div><div class="field"><label for="cfgP2Texto">Modelos só de texto (opcional)</label><input id="cfgP2Texto" class="input" placeholder="z-ai/glm-5.3:free" /></div>
+                <div class="field"><label for="cfgP2Papel">O que ele faz</label><select id="cfgP2Papel" class="select"><option value="revisao">Revisões, assuntos e fórmulas (recomendado)</option><option value="tudo">Revisões e também metade das importações</option><option value="reserva">Só quando o principal falhar</option></select></div><div class="field"><label for="cfgP2Modelos">Modelos que leem imagem, separados por vírgula</label><input id="cfgP2Modelos" class="input" placeholder="nvidia/nemotron-3.5-super-vl:free" /></div><div class="field"><label for="cfgP2Texto">Modelos só de texto (opcional)</label><input id="cfgP2Texto" class="input" placeholder="nvidia/nemotron-3-ultra-550b-a55b:free" /></div>
                 <div class="field"><label for="cfgP2Key">Chave <span id="cfgP2Status" class="mut"></span></label><input id="cfgP2Key" class="input" type="password" autocomplete="off" placeholder="Deixe vazio para manter a atual" /></div></div></details>
+              <details class="ai-rest"><summary class="small">Terceiro provedor (opcional)</summary><div class="fold" style="padding-top:8px">
+                <p class="small mut" style="grid-column:1/-1;margin:0">Preencher o endereço: <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P3" data-s1="https://openrouter.ai/api/v1">OpenRouter</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P3" data-s1="https://integrate.api.nvidia.com/v1">NVIDIA</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P3" data-s1="https://api.groq.com/openai/v1">Groq (só texto)</button></p>
+                <div class="field"><label for="cfgP3Url">Endereço da API (compatível com OpenAI)</label><input id="cfgP3Url" class="input" type="url" placeholder="https://api.groq.com/openai/v1" /></div>
+                <div class="field"><label for="cfgP3Modelos">Modelos que leem imagem, separados por vírgula</label><input id="cfgP3Modelos" class="input" placeholder="nome do modelo" /></div><div class="field"><label for="cfgP3Texto">Modelos só de texto (opcional)</label><input id="cfgP3Texto" class="input" placeholder="openai/gpt-oss-120b" /></div>
+                <div class="field"><label for="cfgP3Key">Chave <span id="cfgP3Status" class="mut"></span></label><input id="cfgP3Key" class="input" type="password" autocomplete="off" placeholder="Deixe vazio para manter a atual" /></div></div></details>
             </div>
             <div class="field" id="cfgReserveWrap" style="display:none">
               <label for="cfgModelReserve">Modelos reserva (opcional, separados por vírgula)</label>
@@ -940,7 +953,7 @@
       </form>
       <div class="modal-foot">
         <button type="button" class="btn btn-soft" data-close-modal="modalQuestion">Cancelar</button>
-        <button type="submit" form="formQuestion" id="btnSaveQuestionSubmit" class="btn btn-accent">Salvar na Planilha</button>
+        <button type="submit" form="formQuestion" id="btnSaveQuestionSubmit" class="btn btn-accent">Salvar</button>
       </div>
     </div>
   </div>
@@ -1082,6 +1095,7 @@
         <div id="stBusy" class="st-busy"><span>Abrindo a página…</span></div>
       </section>
       <aside class="st-side" aria-label="A questão com as figuras">
+        <div class="seg st-parte" id="stParte" aria-label="Que figuras recortar"></div>
         <div class="st-sheet" id="stSheet"></div>
         <footer class="st-foot"><button type="button" class="btn btn-sm btn-soft" id="stUndo" data-act="stUndo">Desfazer</button><span id="stStatus" class="st-status" role="status"></span>
           <button type="button" class="btn btn-sm" id="btnCropDown" data-act="stDownload">Baixar</button><button type="button" class="btn btn-accent" id="btnCropApply" data-act="stDone">Está certo</button></footer>
@@ -1108,6 +1122,10 @@
   <!-- ===================================================================
        MODAL: CONFIRMAÇÃO (SEM confirm() NATIVO)
   ==================================================================== -->
+  <div id="filaPill" role="status"></div>
+  <div id="aula" role="dialog" aria-modal="true" aria-label="Modo aula"></div>
+  <div id="modalBusca" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Busca geral"><div class="bs"><input id="bsCampo" type="text" autocomplete="off" spellcheck="false" placeholder="O que você procura?" aria-label="O que você procura?" data-live="buscaDigita" /><div class="bs-l" id="bsLista" role="listbox"></div></div></div>
+  <div id="modalTeclas" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tcT"><div class="modal"><div class="modal-head"><h3 id="tcT">Atalhos do teclado</h3><button type="button" class="btn btn-sm btn-soft" data-close-modal="modalTeclas">Fechar</button></div><div class="modal-body" style="display:grid;gap:18px"><dl class="tecl"><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Buscar em tudo</dd><dt><kbd>/</kbd></dt><dd>Buscar no banco</dd><dt><kbd>?</kbd></dt><dd>Esta lista</dd></dl><div><h4 style="margin:0 0 10px">No banco</h4><dl class="tecl"><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Questão anterior ou próxima</dd><dt><kbd>A</kbd></dt><dd>Pôr ou tirar do simulado</dd><dt><kbd>E</kbd></dt><dd>Editar</dd><dt><kbd>S</kbd></dt><dd>Ver a solução</dd><dt><kbd>P</kbd></dt><dd>Projetar</dd></dl></div><div><h4 style="margin:0 0 10px">No modo aula</h4><dl class="tecl"><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Trocar de questão</dd><dt><kbd>G</kbd></dt><dd>Mostrar o gabarito</dd><dt><kbd>S</kbd></dt><dd>Mostrar a solução</dd><dt><kbd>R</kbd></dt><dd>Riscar por cima</dd><dt><kbd>T</kbd></dt><dd>Tempo</dd><dt><kbd>+</kbd><kbd>−</kbd></dt><dd>Tamanho da letra</dd><dt><kbd>Esc</kbd></dt><dd>Sair</dd></dl></div></div></div></div>
   <div id="modalConfirm" class="modal-backdrop" role="alertdialog" aria-modal="true">
     <div class="modal narrow">
       <div class="modal-head"><h3 id="cfTitle">Confirmar</h3></div>

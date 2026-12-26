@@ -1,4 +1,4 @@
-<script>
+<script data-primo="12.0">
     'use strict';
     /* =====================================================================
        9. SIMULADO + NUVEM + EXPORTAÇÃO (PDF / WORD / TXT)
@@ -585,7 +585,7 @@
 
     /** Aviso antes de exportar: gabarito e alternativas faltando, figuras pendentes. */
     async function checkBeforeExport(qs, { key = true } = {}) {
-      const semGab = [], semAlt = [], semFig = [];
+      const semGab = [], semAlt = [], semFig = [], semSol = [];
       const num = new Map(qs.map((x) => [x.q.id, x.num]));
       qs.forEach(({ q }) => {
         const n = num.get(q.id);
@@ -593,11 +593,12 @@
           if (key && !q.gabarito) semGab.push(n);
           const l = altLetters(q); if (l.length < 5) semAlt.push(`${n} (faltam ${'ABCDE'.split('').filter((k) => !l.includes(k)).join(', ')})`);
         }
+        else if (key && !temSol(q)) semSol.push(n);
         if (q.figPendentes?.lista?.length) semFig.push(n);
       });
-      const msg = [semGab.length && `Sem gabarito: questão ${semGab.join(', ')}.`, semAlt.length && `Alternativas faltando: questão ${semAlt.join('; ')}.`, semFig.length && `Figura ainda não recortada: questão ${semFig.join(', ')}.`].filter(Boolean);
+      const msg = [semSol.length && `Sem solução no banco: questão ${semSol.join(', ')}.`, semGab.length && `Sem gabarito: questão ${semGab.join(', ')}.`, semAlt.length && `Alternativas faltando: questão ${semAlt.join('; ')}.`, semFig.length && `Figura ainda não recortada: questão ${semFig.join(', ')}.`].filter(Boolean);
       if (!msg.length) return true;
-      return askConfirm({ title: 'Confira antes de exportar', message: msg.join('\n'), confirmLabel: 'Exportar assim mesmo' });
+      return askConfirm({ title: 'Confira antes de gerar a prova', message: msg.join('\n'), confirmLabel: 'Exportar assim mesmo' });
     }
 
     const PRINT_JS = `window.addEventListener('load',function(){var im=[].slice.call(document.images);Promise.all(im.map(function(i){return i.complete?0:new Promise(function(r){i.onload=i.onerror=r})}).concat(document.fonts?[document.fonts.ready]:[])).then(function(){setTimeout(function(){window.print()},350)})});`;
@@ -972,7 +973,7 @@
       const perQ = Array.from({ length: nq }, (_, i) => { const v = H.map((h) => h[i]).filter((x) => x !== null && x !== undefined); return v.length ? { i, p: v.reduce((s, x) => s + x, 0) / v.length } : null; }).filter(Boolean);
       const semId = !a.ids?.some(Boolean), esco = state.escola?.[a.pk] || null, irmas = semId ? [] : list.filter((x) => x.pk === a.pk && maxOf(x)), evo = evolucao(a);
       box.innerHTML = `<div class="res-top"><select class="select" id="resSel" aria-label="Prova e turma" data-change="resPick" data-s0="@value">${list.map((x) => `<option value="${esc(x.key)}" ${x.key === a.key ? 'selected' : ''}>${esc(x.prova)}${x.turma ? ` · ${esc(x.turma)}` : ''} (${plural(x.l.length, 'aluno', 'alunos')})</option>`).join('')}</select>
-          <div class="res-acts">${Res.fase === '2' && a.acesso !== 'ver' ? '<button type="button" class="btn" data-act="notasEdit">Editar notas</button>' : ''}<button type="button" class="btn" data-act="divOpen">Tabela para divulgar</button><button type="button" class="btn btn-accent" data-act="devOpen">Devolutivas</button>${a.acesso === 'dono' ? `<button type="button" class="btn btn-soft" data-act="resDel" aria-label="Excluir estes resultados" title="Excluir estes resultados">${ICONS.trash}</button>` : ''}</div></div>
+          <div class="res-acts">${Res.fase === '2' && a.acesso !== 'ver' ? '<button type="button" class="btn" data-act="notasEdit">Editar notas</button>' : ''}<button type="button" class="btn" data-act="divOpen">Tabela para divulgar</button><button type="button" class="btn btn-accent" data-act="devOpen">Devolutivas</button>${semId ? '' : '<button type="button" class="btn" data-act="aulaErros" title="Começa pela questão que a turma mais errou">Corrigir em aula</button>'}${a.acesso === 'dono' ? `<button type="button" class="btn btn-soft" data-act="resDel" aria-label="Excluir estes resultados" title="Excluir estes resultados">${ICONS.trash}</button>` : ''}</div></div>
         <p class="res-sum"><b>${num(soma / a.l.length)}</b> de ${num(max)} ${un}, em média <span>·</span> ${plural(a.l.length, 'aluno', 'alunos')} <span>·</span> maior ${num(Math.max(...a.l.map(valOf)))}, menor ${num(Math.min(...a.l.map(valOf)))}</p>
         ${esco ? `<p class="res-esc"><b>Escola: ${num(esco.media)}</b> de média em ${esco.turmas} turmas, ${esco.alunos} alunos. O traço nas barras das questões mostra a média da escola.</p>` : ''}
         ${semId ? '<p class="small mut" style="margin:0">Esta prova foi corrigida com gabarito digitado, sem o simulado aberto. Por isso não há análise por assunto.</p>' : ''}
@@ -1117,19 +1118,94 @@
     const turmaById = (id) => state.turmas.find((t) => t.id === id);
     function turmasMudou() { renderTurmaSelect(); if (document.getElementById('view-turmas').classList.contains('active')) renderTurmas(); if (document.getElementById('view-cartoes').classList.contains('active')) renderCards(); }
 
+    /* =====================================================================
+       VERSÃO 12: TURMA POR DENTRO (frequência, permanência, evolução) e relatório
+    ===================================================================== */
+    const Clube = { sel: '', enc: [], ok: false };
+    async function loadFreq() { if (!canEdit()) return; const c = await WsCache.ler(`freq:${state.user.email}`); if (c && !Clube.ok) { Clube.enc = c; } try { setFreq(await callServer('apiListFreq', state.token)); } catch (e) { console.warn('Frequência:', e); } }
+    function setFreq(l) { Clube.enc = l || []; Clube.ok = true; WsCache.gravar(`freq:${state.user.email}`, Clube.enc); if (document.getElementById('view-turmas').classList.contains('active')) renderTurmas(); }
+    const dataBr = (d, a) => { const [y, m, x] = String(d).split('-'); return a ? `${x}/${m}/${y}` : `${x}/${m}`; };
+    /** Números da turma num período. Permanência: quem veio a pelo menos um dos 4 últimos encontros, sobre todos os que já passaram pela chamada. */
+    function freqStats(t, de = '', ate = '9999') {
+      const enc = Clube.enc.filter((e) => e.turmaId === t.id && e.data >= de && e.data <= ate).sort((a, b) => a.data.localeCompare(b.data)), al = new Map();
+      enc.forEach((e) => { e.presentes.forEach((i) => { const a = al.get(i) || al.set(i, { p: 0, n: 0 }).get(i); a.p++; a.n++; }); e.ausentes.forEach((i) => { const a = al.get(i) || al.set(i, { p: 0, n: 0 }).get(i); a.n++; }); });
+      const ult = new Set(enc.slice(-4).flatMap((e) => e.presentes)), P = [...al.values()].reduce((s, a) => s + a.p, 0), N = [...al.values()].reduce((s, a) => s + a.n, 0);
+      return { enc, al, insc: al.size, ativos: [...al.keys()].filter((i) => ult.has(i)).length, freq: N ? P / N : null, perm: al.size ? [...al.keys()].filter((i) => ult.has(i)).length / al.size : null };
+    }
+    const anel = (p, t) => `<div class="anel ${p === null ? 'nd' : ''}" style="--p:${Math.round((p || 0) * 100)}"><b>${p === null ? '–' : pctTxt(p)}</b><span>${t}</span></div>`;
+    function turmaCard(t) {
+      const ap = aplics('1').filter((a) => a.turmaId === t.id && maxOf(a)), u = ap[0], m = u ? u.l.reduce((s, r) => s + valOf(r), 0) / u.l.length / maxOf(u) : null, f = freqStats(t), ue = f.enc[f.enc.length - 1], pode = t.acesso !== 'ver';
+      return `<article class="tcard tc2"><button type="button" class="tc-ab" data-act="turmaAbrir" data-s0="${esc(t.id)}"><h2>${esc(t.nome)}</h2><span>${plural(t.alunos.length, 'aluno', 'alunos')}${t.minha ? '' : ` · de ${esc(t.dono)}`}</span></button>
+        <div class="tc-m">${anel(f.freq, 'frequência')}${anel(m, 'última prova')}</div>
+        <p class="small mut">${ue ? `Último encontro em ${dataBr(ue.data)}${ue.tema ? `: ${esc(ue.tema)}` : ''}` : 'Nenhuma chamada feita'}</p>
+        <div class="tc-a"><button type="button" class="btn btn-sm ${pode ? 'btn-accent' : ''}" data-act="${pode ? 'chamada' : 'turmaAbrir'}" data-s0="${esc(t.id)}">${pode ? 'Fazer chamada' : 'Abrir'}</button>${pode ? `<button type="button" class="btn btn-sm" data-act="turmaAbrir" data-s0="${esc(t.id)}">Abrir</button>` : ''}</div></article>`;
+    }
+    ACTIONS.turmaAbrir = (id) => { Clube.sel = id; renderTurmas(); window.scrollTo(0, 0); }; ACTIONS.turmaVoltar = () => { Clube.sel = ''; renderTurmas(); };
+    function turmaDentro(t) {
+      const f = freqStats(t), pode = t.acesso !== 'ver', dono = t.acesso === 'dono', L = f.enc.slice(-12), provas = aplics('1').concat(aplics('2')).filter((a) => a.turmaId === t.id && maxOf(a)).sort((x, y) => x.data.localeCompare(y.data)), med = (a) => a.l.reduce((s, r) => s + valOf(r), 0) / a.l.length / maxOf(a);
+      const alunos = t.alunos.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')), ultP = provas.filter((a) => a.fase === '1').pop(), nota = new Map((ultP?.l || []).map((r) => [r.alunoId, r]));
+      return `<div class="td-h"><div><button type="button" class="btn btn-sm btn-soft" data-act="turmaVoltar">Todas as turmas</button><h1 class="section-title">${esc(t.nome)}</h1><p class="section-sub">${plural(t.alunos.length, 'aluno', 'alunos')}${t.minha ? '' : ` · de ${esc(t.dono)}`}</p></div>
+        <div class="section-actions">${dono ? `<button type="button" class="btn btn-soft" data-act="turmaDel" data-s0="${esc(t.id)}">Excluir</button><button type="button" class="btn" data-act="turmaShare" data-s0="${esc(t.id)}">Compartilhar</button><button type="button" class="btn" data-act="turmaEdit" data-s0="${esc(t.id)}">Editar lista</button>` : ''}<button type="button" class="btn" data-act="relAbre" data-s0="${esc(t.id)}">Relatório</button>${pode ? `<button type="button" class="btn btn-accent" data-act="chamada" data-s0="${esc(t.id)}">Fazer chamada</button>` : ''}</div></div>
+        <section class="td-k">${anel(f.freq, 'frequência')}${anel(f.perm, 'permanência')}${anel(ultP ? med(ultP) : null, 'última prova')}<p>${f.enc.length ? `${plural(f.enc.length, 'encontro', 'encontros')}. ${f.ativos} de ${f.insc} ${f.insc === 1 ? 'aluno veio' : 'alunos vieram'} a pelo menos um dos 4 últimos.` : 'Faça a primeira chamada para acompanhar a frequência e a permanência.'}</p></section>
+        <section class="card td-t"><div class="home-h"><h2>Presença</h2>${L.length ? `<span class="small mut">${f.enc.length > 12 ? 'Últimos 12 encontros. ' : ''}${pode ? 'Clique na data para corrigir' : ''}</span>` : ''}</div>
+          ${alunos.length ? `<div class="table-wrap"><table class="pres-t"><thead><tr><th scope="col">Aluno</th>${L.map((e) => `<th scope="col">${pode ? `<button type="button" data-act="chamada" data-s0="${esc(t.id)}" data-s1="${esc(e.id)}" title="${esc(e.tema || 'Encontro')}">${dataBr(e.data)}</button>` : dataBr(e.data)}</th>`).join('')}<th scope="col" class="n">Frequência</th>${ultP ? '<th scope="col" class="n">Última prova</th>' : ''}</tr></thead><tbody>${alunos.map((a) => { const x = f.al.get(a.id), r = nota.get(a.id); return `<tr class="${x && x.n > 2 && x.p / x.n < 0.75 ? 'baixa' : ''}"><th scope="row"><button type="button" class="map-name" data-act="turmaAluno" data-s0="${esc(a.nome)}" data-s1="${esc(a.id)}">${esc(a.nome)}</button></th>${L.map((e) => { const s = e.presentes.includes(a.id) ? 'veio' : e.ausentes.includes(a.id) ? 'faltou' : 'fora da lista'; return `<td><i class="pb ${s === 'veio' ? 'on' : s === 'faltou' ? '' : 'nd'}" role="img" aria-label="${dataBr(e.data)}: ${s}"></i></td>`; }).join('')}<td class="n"><b>${x ? pctTxt(x.p / x.n) : '–'}</b></td>${ultP ? `<td class="n">${r ? `${num(valOf(r))} de ${num(maxOf(ultP))}` : '–'}</td>` : ''}</tr>`; }).join('')}</tbody></table></div>` : `<p class="mut">Esta turma ainda não tem alunos.</p>`}</section>
+        ${provas.length ? `<section class="card"><h2>Provas</h2><ul class="bars">${provas.slice(-8).reverse().map((a) => barRow(esc(a.prova), med(a), pctTxt(med(a)))).join('')}</ul></section>` : ''}`;
+    }
+
+    /* ---- Chamada ---- */
+    ACTIONS.chamada = (tid, eid) => {
+      const t = turmaById(tid); if (!t) return; if (!t.alunos.length) { toast('Cadastre os alunos antes de fazer a chamada.', 'warn'); return; }
+      const hoje = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10), e = Clube.enc.find((x) => x.id === eid) || (!eid && Clube.enc.find((x) => x.turmaId === tid && x.data === hoje)) || null;
+      Clube.ch = { t, id: e?.id || '', data: e?.data || hoje, tema: e?.tema || '', p: new Set(e ? e.presentes : t.alunos.map((a) => a.id)) };
+      document.getElementById('listaT').textContent = `Chamada: ${t.nome}`;
+      document.getElementById('listaBox').innerHTML = `<div class="ch-c"><div class="field"><label for="chData">Data</label><input id="chData" type="date" class="input" value="${Clube.ch.data}" max="${hoje}"></div><div class="field"><label for="chTema">Tema (opcional)</label><input id="chTema" class="input" maxlength="160" value="${esc(Clube.ch.tema)}" placeholder="Paridade, contagem…"></div></div>
+        <div class="ch-n"><span id="chN" role="status"></span><button type="button" class="btn btn-xs" data-act="chTodos" data-j0="true">Todos vieram</button><button type="button" class="btn btn-xs btn-soft" data-act="chTodos" data-j0="false">Limpar</button></div>
+        <ul class="ch-l">${t.alunos.slice().sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')).map((a) => `<li><button type="button" data-act="chMarca" data-s0="${esc(a.id)}" aria-pressed="${Clube.ch.p.has(a.id)}"><i></i><span>${esc(a.nome)}</span></button></li>`).join('')}</ul>`;
+      document.getElementById('listaFoot').innerHTML = `${e ? '<button type="button" class="btn btn-danger" data-act="chApaga">Apagar encontro</button>' : ''}<button type="button" class="btn btn-accent" id="chSalva" data-act="chSalva">Salvar chamada</button>`; chN(); openModal('modalLista');
+    };
+    const chN = () => { const c = Clube.ch; document.getElementById('chN').textContent = `${c.p.size} de ${c.t.alunos.length} presentes`; };
+    ACTIONS.chMarca = (id) => { const p = Clube.ch.p, v = !p.has(id); v ? p.add(id) : p.delete(id); document.querySelector(`.ch-l [data-s0="${CSS.escape(id)}"]`).setAttribute('aria-pressed', v); chN(); };
+    ACTIONS.chTodos = (v) => { Clube.ch.p = new Set(v ? Clube.ch.t.alunos.map((a) => a.id) : []); document.querySelectorAll('.ch-l button').forEach((b) => b.setAttribute('aria-pressed', v)); chN(); };
+    ACTIONS.chSalva = async () => {
+      const c = Clube.ch, b = document.getElementById('chSalva'), at = c.t.alunos.map((a) => a.id); b.disabled = true; b.textContent = 'Salvando…';
+      const velho = Clube.enc.find((x) => x.id === c.id), fora = velho ? velho.ausentes.filter((i) => !at.includes(i)) : []; // quem já saiu da turma continua no histórico
+      try { setFreq(await callServer('apiSaveEncontro', state.token, { id: c.id, turmaId: c.t.id, data: document.getElementById('chData').value, tema: document.getElementById('chTema').value, presentes: [...c.p], ausentes: at.filter((i) => !c.p.has(i)).concat(fora) })); closeModal('modalLista'); toast(`Chamada salva: ${c.p.size} de ${at.length} presentes.`, 'ok'); }
+      catch (e) { b.disabled = false; b.textContent = 'Salvar chamada'; toast(`${e.message} A chamada continua aqui: tente de novo.`, 'err', 7000); }
+    };
+    ACTIONS.chApaga = async () => { if (!await askConfirm({ title: 'Apagar este encontro?', message: 'A presença deste dia deixa de contar na frequência.', confirmLabel: 'Apagar', danger: true })) return; try { setFreq(await callServer('apiDeleteEncontro', state.token, Clube.ch.id)); closeModal('modalLista'); toast('Encontro apagado.', 'ok'); } catch (e) { toast(e.message, 'err'); } };
+
+    /* ---- Relatório: só números da turma, sem nomes ---- */
+    ACTIONS.relAbre = (id) => {
+      const t = turmaById(id), f = freqStats(t), pv = aplics('1').filter((a) => a.turmaId === id && maxOf(a)).sort((x, y) => x.data.localeCompare(y.data)), op = (s) => `<option value="">Nenhuma</option>${pv.map((a, i) => `<option value="${esc(a.key)}" ${i === s ? 'selected' : ''}>${esc(a.prova)}</option>`).join('')}`;
+      Clube.rel = id; document.getElementById('listaT').textContent = `Relatório: ${t.nome}`;
+      document.getElementById('listaBox').innerHTML = `<p class="mut" style="margin:0 0 14px">Para a direção ou a SEMED. Sai só com números da turma, sem nome de aluno.</p><div class="ch-c"><div class="field"><label for="rlDe">De</label><input type="date" id="rlDe" class="input" value="${f.enc[0]?.data || ''}"></div><div class="field"><label for="rlAte">Até</label><input type="date" id="rlAte" class="input" value="${f.enc[f.enc.length - 1]?.data || ''}"></div><div class="field"><label for="rlE">Diagnóstico de entrada</label><select id="rlE" class="select">${op(pv.length > 1 ? 0 : -1)}</select></div><div class="field"><label for="rlS">Diagnóstico de saída</label><select id="rlS" class="select">${op(pv.length > 1 ? pv.length - 1 : -1)}</select></div><div class="field"><label for="rlMf">Meta de frequência (%)</label><input type="number" id="rlMf" class="input" min="0" max="100" value="75"></div><div class="field"><label for="rlMp">Meta de permanência (%)</label><input type="number" id="rlMp" class="input" min="0" max="100" value="70"></div></div><div class="field" style="margin-top:12px"><label for="rlObs">Observações (opcional)</label><textarea id="rlObs" class="textarea" rows="3"></textarea></div>`;
+      document.getElementById('listaFoot').innerHTML = '<button type="button" class="btn btn-accent" data-act="relGera">Gerar relatório</button>'; openModal('modalLista');
+    };
+    function relatorioHtml(t, o) {
+      const f = freqStats(t, o.de, o.ate), pv = aplics('1'), E = pv.find((a) => a.key === o.e), S = pv.find((a) => a.key === o.s), med = (a) => a.l.reduce((s, r) => s + valOf(r), 0) / a.l.length / maxOf(a), app = state.appIdent?.nome || document.querySelector('.app-nome')?.textContent || 'Primo';
+      const meta = (v, m) => (v === null ? 'sem dados' : v * 100 >= m ? `meta de ${m}% atingida` : `abaixo da meta de ${m}%`), kp = (v, tt, d) => `<div class="k"><b>${v}</b><strong>${tt}</strong><span>${d}</span></div>`;
+      const W = 660, H = 150, n = f.enc.length, bw = Math.min(46, (W - 30) / Math.max(1, n) - 5), passo = Math.ceil(n / 14), graf = n ? `<svg viewBox="0 0 ${W} ${H + 24}" width="100%"><line x1="0" x2="${W}" y1="${H - 120 * o.mf / 100}" y2="${H - 120 * o.mf / 100}" stroke="#666" stroke-dasharray="4 4"/>${f.enc.map((e, i) => { const tt = e.presentes.length + e.ausentes.length, p = tt ? e.presentes.length / tt : 0, x = 10 + i * (W - 20) / n; return `<rect x="${x}" y="${H - 120 * p}" width="${bw}" height="${120 * p}" rx="3" fill="#1c6049"/>${n <= 14 ? `<text x="${x + bw / 2}" y="${H - 120 * p - 5}" font-size="11" text-anchor="middle">${pctTxt(p)}</text>` : ''}${i % passo ? '' : `<text x="${x + bw / 2}" y="${H + 16}" font-size="11" text-anchor="middle" fill="#444">${dataBr(e.data)}</text>`}`; }).join('')}</svg>` : '';
+      let evo = '';
+      if (E && S && E !== S) {
+        const ids = new Set(E.l.map((r) => r.alunoId).filter(Boolean)), am = S.l.filter((r) => ids.has(r.alunoId)), ams = new Set(am.map((r) => r.alunoId)), e2 = E.l.filter((r) => ams.has(r.alunoId)), par = am.length >= 3, a = med(par ? { ...E, l: e2 } : E), b = med(par ? { ...S, l: am } : S);
+        const se = new Map(bySubject(par ? e2 : E.l).map((x) => [x.a, x.p])), ss = bySubject(par ? am : S.l).filter((x) => se.has(x.a)), d = Math.round(b * 100) - Math.round(a * 100);
+        evo = `<h2>Evolução no diagnóstico</h2><p>Aproveitamento médio de <b>${pctTxt(a)}</b> na entrada (${esc(E.prova)}) e <b>${pctTxt(b)}</b> na saída (${esc(S.prova)}): ${d > 0 ? `alta de ${d}` : d < 0 ? `queda de ${-d}` : 'variação de 0'} ${Math.abs(d) === 1 ? 'ponto percentual' : 'pontos percentuais'}. ${par ? `Comparação feita com os mesmos ${am.length} alunos nas duas provas.` : 'Atenção: poucos alunos fizeram as duas provas, então a comparação usa todos os que fizeram cada uma.'}</p>${ss.length ? `<table><thead><tr><th>Assunto</th><th class="n">Entrada</th><th class="n">Saída</th><th class="n">Diferença</th></tr></thead><tbody>${ss.map((x) => { const z = Math.round(x.p * 100) - Math.round(se.get(x.a) * 100); return `<tr><td>${esc(x.a)}</td><td class="n">${pctTxt(se.get(x.a))}</td><td class="n">${pctTxt(x.p)}</td><td class="n">${z > 0 ? '+' : ''}${z}</td></tr>`; }).join('')}</tbody></table>` : ''}`;
+      }
+      const temas = f.enc.filter((e) => e.tema);
+      return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório ${esc(t.nome)}</title><style>@page{size:A4;margin:18mm}*{box-sizing:border-box}body{font:11pt/1.5 Arial,Helvetica,sans-serif;color:#15201b;margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}header{border-bottom:3px solid #1c6049;padding-bottom:4mm;margin-bottom:6mm}h1{font-size:20pt;margin:0;line-height:1.15}h2{font-size:13pt;margin:8mm 0 2mm;break-after:avoid}p{margin:0 0 2mm}.ks{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}.k{border:1px solid #b9c7bd;border-radius:3mm;padding:3mm}.k b{display:block;font-size:20pt;line-height:1.1}.k strong{display:block;font-size:10pt}.k span{font-size:9pt;color:#4a5a52}table{width:100%;border-collapse:collapse;margin-top:2mm}th,td{text-align:left;padding:1.4mm 2mm;border-bottom:1px solid #d5ddd6}.n{text-align:right}tr,svg{break-inside:avoid}footer{margin-top:10mm;font-size:9pt;color:#4a5a52;border-top:1px solid #d5ddd6;padding-top:2mm}</style></head><body><header><h1>${esc(t.nome)}</h1><p>Relatório de acompanhamento${n ? `, de ${dataBr(f.enc[0].data, 1)} a ${dataBr(f.enc[n - 1].data, 1)}` : ''}</p></header>
+        <div class="ks">${kp(n, n === 1 ? 'encontro' : 'encontros', 'no período')}${kp(f.insc || t.alunos.length, 'alunos', `${f.ativos} ativos no fim do período`)}${kp(f.freq === null ? '–' : pctTxt(f.freq), 'frequência média', meta(f.freq, o.mf))}${kp(f.perm === null ? '–' : pctTxt(f.perm), 'permanência', meta(f.perm, o.mp))}</div>
+        ${n ? `<h2>Frequência em cada encontro</h2>${graf}<p style="font-size:9.5pt;color:#4a5a52">A linha tracejada é a meta de ${o.mf}%.</p>` : ''}${evo}${temas.length ? `<h2>Temas trabalhados</h2><table><thead><tr><th>Data</th><th>Tema</th><th class="n">Presentes</th></tr></thead><tbody>${temas.map((e) => `<tr><td>${dataBr(e.data, 1)}</td><td>${esc(e.tema)}</td><td class="n">${e.presentes.length} de ${e.presentes.length + e.ausentes.length}</td></tr>`).join('')}</tbody></table>` : ''}${o.obs ? `<h2>Observações</h2><p>${esc(o.obs).replace(/\n/g, '<br>')}</p>` : ''}
+        <footer>Frequência média: presenças divididas pelo total de chamadas. Permanência: alunos que vieram a pelo menos um dos 4 últimos encontros do período, sobre todos os que participaram dele. Dados agregados, sem identificação de alunos. Gerado no ${esc(app)} em ${new Date().toLocaleDateString('pt-BR')}.</footer></body></html>`;
+    }
+    ACTIONS.relGera = () => { const v = (i) => document.getElementById(i).value, t = turmaById(Clube.rel), o = { de: v('rlDe'), ate: v('rlAte') || '9999', e: v('rlE'), s: v('rlS'), mf: Number(v('rlMf')) || 0, mp: Number(v('rlMp')) || 0, obs: v('rlObs').trim() }; closeModal('modalLista'); printDocument(async () => relatorioHtml(t, o), fileBase(`Relatório ${t.nome}`)); };
+
     function renderTurmas() {
       const box = document.getElementById('turmasBox'), l = state.turmas; if (!box) return;
       if (!l.length) {
         box.innerHTML = '<div class="empty-state"><h3>Você ainda não tem turmas</h3><p>Só você vê as turmas que criar, até decidir compartilhar. O administrador também vê.</p><div class="tb-acts"><button type="button" class="btn btn-accent" data-act="turmaNova">Criar turma</button><button type="button" class="btn" data-act="turmaImport">Trazer de uma planilha</button></div></div>'; return;
       }
-      const card = (t) => {
-        const ap = aplics('1').filter((a) => a.turmaId === t.id && maxOf(a)), u = ap[0], m = u ? u.l.reduce((s, r) => s + valOf(r), 0) / u.l.length : 0;
-        return `<article class="tcard"><div class="tc-h"><h2>${esc(t.nome)}</h2>${t.minha ? '' : `<span class="small mut">de ${esc(t.dono)}</span>`}</div>
-          <p class="tc-n"><b>${t.alunos.length}</b> ${t.alunos.length === 1 ? 'aluno' : 'alunos'}</p>
-          <p class="small tc-i">${u ? `Último: ${esc(u.prova)}, média de ${num(m)} em ${num(maxOf(u))}` : 'Nenhuma prova corrigida ainda'}</p>
-          <p class="small tc-s ${t.com?.length ? 'on' : ''}">${t.acesso === 'dono' ? (t.com.length ? `Dividida com ${esc(t.com.slice(0, 2).map((c) => c.nome).join(' e '))}${t.com.length > 2 ? ` e mais ${t.com.length - 2}` : ''}` : t.minha ? (isAdmin() ? 'Só você vê' : 'Só você e o administrador veem') : `Só ${esc(t.dono)} vê`) : t.acesso === 'lancar' ? 'Você pode ver e lançar resultados' : 'Você pode ver'}</p>
-          <div class="tc-a"><button type="button" class="btn btn-sm" data-act="turmaVer" data-s0="${esc(t.id)}">Alunos</button>${t.acesso === 'dono' ? `<button type="button" class="btn btn-sm" data-act="turmaShare" data-s0="${esc(t.id)}">Compartilhar</button><button type="button" class="btn btn-sm btn-soft" data-act="turmaDel" data-s0="${esc(t.id)}" aria-label="Excluir a turma ${esc(t.nome)}" title="Excluir">${ICONS.trash}</button>` : ''}</div></article>`;
-      };
+      const ab = Clube.sel && turmaById(Clube.sel), tela = document.getElementById('view-turmas'); tela.classList.toggle('dentro', Boolean(ab)); if (ab) { box.innerHTML = turmaDentro(ab); return; }
+      const card = turmaCard;
       const min = l.filter((t) => t.minha), out = l.filter((t) => !t.minha);
       box.innerHTML = `${min.length ? `<div class="tgrid">${min.map(card).join('')}</div>` : '<p class="mut">Você ainda não criou nenhuma turma.</p>'}${out.length ? `<h2 class="tb-sep">${isAdmin() ? 'De outros professores' : 'Compartilhadas com você'}</h2><div class="tgrid">${out.map(card).join('')}</div>` : ''}`;
     }
@@ -2141,7 +2217,7 @@
     const qs = simQs(s), nv = simNivel(s, qs), [cls, rot, sub, go] = simStatus(s), fase = s.config?.fase && s.config.fase !== 'auto' ? s.config.fase : qs.length && qs.every((q) => !isObjectiveQuestion(q)) ? '2' : '1', at = Sims.on !== s.id && s.id === state.activeSimuladoId, dt = s.atualizadoEm ? new Date(s.atualizadoEm) : null;
     const m = (a, t, x = '') => `<button type="button" class="btn btn-sm ${x}" data-act="${a}" data-s0="${esc(s.id)}">${t}</button>`;
     return `<article class="sim ${at ? 'at' : ''}"><button type="button" class="sim-f fl${nv}" data-act="openSaved" data-s0="${esc(s.id)}" aria-label="Abrir ${esc(s.nome)}"><span>${fase}ª fase</span><b>${nv === '0' ? '' : nv}</b><i>${qs.length}</i><em>${qs.length === 1 ? 'questão' : 'questões'}</em></button>
-          <div class="sim-c"><div class="sim-t"><button type="button" data-act="openSaved" data-s0="${esc(s.id)}">${esc(s.nome)}</button><details class="menu"><summary class="btn btn-xs btn-soft" aria-label="Mais ações de ${esc(s.nome)}">•••</summary><div class="menu-list">${m('simDuplicar', 'Duplicar')}${simMeu(s) ? m('simMover', 'Mover para pasta') + m('simArquivar', arq ? 'Tirar do arquivo' : 'Arquivar') + m('simExcluir', 'Excluir', 'btn-danger') : ''}</div></details></div>
+          <div class="sim-c"><div class="sim-t"><button type="button" data-act="openSaved" data-s0="${esc(s.id)}">${esc(s.nome)}</button><details class="menu"><summary class="btn btn-xs btn-soft" aria-label="Mais ações de ${esc(s.nome)}">•••</summary><div class="menu-list">${m('aulaSalvo', 'Projetar em aula')}${m('simDuplicar', 'Duplicar')}${simMeu(s) ? m('simMover', 'Mover para pasta') + m('simArquivar', arq ? 'Tirar do arquivo' : 'Arquivar') + m('simExcluir', 'Excluir', 'btn-danger') : ''}</div></details></div>
           <p class="small mut">${[s.config?.pasta && Sims.pasta === '*' ? esc(s.config.pasta) : '', dt && !Number.isNaN(+dt) ? `mexido em ${dt.toLocaleDateString('pt-BR')}` : '', s.compartilhado ? 'compartilhado' : '', !simMeu(s) ? `de ${esc(s.ownerEmail)}` : ''].filter(Boolean).join(' · ')}</p>
           <div class="sim-s"><span class="sit ${cls}">${rot}</span><span class="small mut">${sub}</span><button type="button" class="btn btn-sm ${cls === 'rascunho' ? '' : 'btn-soft'}" data-act="simSeguir" data-s0="${esc(s.id)}" data-s1="${cls}">${go}</button></div></div></article>`;
   }).join('')}</div>` : `<div class="prev-empty"><div class="empty-icon">${ICONS.folder}</div><strong>${b ? 'Nada encontrado' : arq ? 'Nada arquivado' : 'Nenhum simulado aqui'}</strong><span>${b ? 'Tente outra palavra.' : 'Clique em Novo simulado. Ele é salvo sozinho enquanto você monta.'}</span></div>`}`;

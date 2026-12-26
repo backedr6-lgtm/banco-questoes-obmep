@@ -1,4 +1,47 @@
-PRIMO (antes, Central de Simulados) - versão 10 (Google Apps Script)
+PRIMO (antes, Central de Simulados) - versão 12.2 (Google Apps Script)
+
+NOVO NA 12.2 (de quem já está na 12: Codigo, AppCore e PdfFigures)
+LEITURA: questão lida sem IA é sempre salva; a IA só melhora depois. Página com conteúdo que ninguém reconheceu vai para a IA.
+TIPO DO ARQUIVO: o nome e o conteúdo decidem; a IA não contraria. Em Andamento dá para trocar ("Este arquivo é").
+SOLUÇÕES: nunca vão para outra prova; na OBMEP, no máximo 6 na 2ª fase e 20 na 1ª.
+PRIMEIRO PASSO: Questões > Completar > "erros de importação para arrumar" > Arrumar.
+
+NOVO NA 12.1 (de quem já está na 12: Codigo e PdfFigures)
+IMPORTAR: o que foi para o servidor agora aparece sempre em Andamento, com o botão "Começar agora". Se o Google demorar, o app chama o servidor de novo.
+
+NOVO NA VERSÃO 12 (de quem já está na 11.x: todos, menos o Index)
+COMPLETAR O BANCO (Questões > Completar): cada prova vira uma linha de bolhas. "Fazer tudo" arruma textos, reconhece assuntos e relê os PDFs guardados, sem IA. Para desfazer textos e assuntos: Revisor.
+TURMAS: chamada, frequência, permanência e relatório para a escola, sem nomes de alunos.
+IA: enunciado com número que não está na página sai marcado para revisar. A chave não vai mais no endereço.
+
+NOVO NA 11.2 (de quem já está na 11.1: Codigo, Views, AppCore e PdfFigures)
+IA SEM COTA: nenhuma página é mais pulada. O arquivo espera e continua sozinho.
+PÁGINAS JÁ PULADAS: Importar > Andamento > Ler todas.
+NEMOTRON E OUTROS: ajudam também na importação pelo servidor, lendo o texto do PDF. Ajustes aceita um terceiro provedor.
+SEM IA: gabaritos em tabela e soluções escaneadas são lidos pelo próprio navegador.
+
+NOVO NA 11.1 (de quem já está na 11: Codigo, Styles, Views, AppCore e PdfFigures)
+IMPORTAÇÕES: "Limpar lista" tira tudo o que já terminou, com Desfazer. Questões, PDFs e recortes continuam guardados.
+O alto da tela mostra o que está importando. O Início mostra o que terminou com o app fechado. Se a leitura era neste navegador e parou, ela continua quando você abrir de novo.
+
+NOVO NA VERSÃO 11
+TROQUE OS 7 ARQUIVOS, inclusive o Index. Se algum ficar para trás, o app abre uma página dizendo qual falta.
+VISUAL: lousa no tema escuro, papel no claro. O menu virou um trilho à esquerda; conta e tema ficam no alto.
+BUSCA GERAL (Ctrl K): questões, simulados, turmas, alunos e telas.
+BANCO: lista à esquerda, questão à direita. A bolha põe ou tira do simulado. Setas navegam; aperte ? para ver os atalhos.
+MODO AULA (Projetar): uma questão por vez, letra grande, gabarito, solução, tempo e giz para riscar. Em Resultados, "Corrigir em aula" começa pela questão que a turma mais errou.
+REVISAR SOLUÇÕES: a questão que parece certa aparece inteira ao lado, com o que tem em comum com a solução.
+SAÚDE DO APP (Ajustes): confere arquivos, planilha, Drive, IA e backup, e copia um relatório sem dados pessoais.
+
+NOVO NA 10.2
+GRAVAÇÃO EM SEGUNDO PLANO: recortes e edições aparecem na hora e são gravados por trás. Um aviso pequeno mostra "Gravando". Se a internet cair, o app tenta de novo; se você fechar a aba, ele termina quando você abrir de novo no mesmo navegador.
+As figuras já vistas ficam guardadas neste navegador e não são baixadas de novo. Ao sair da conta, essa cópia é apagada.
+FIGURAS DAS QUESTÕES e FIGURAS DAS SOLUÇÕES agora são abas separadas em Importar. Cada uma abre o PDF certo, e confirmar uma não confirma a outra. No estúdio, a chave Questão / Solução alterna entre elas.
+
+NOVO NA 10.1: Revisor > Soluções confere se cada solução é da questão onde está.
+Compara nomes, números, fórmulas e itens, sem IA. Só muda de lugar quando a outra questão é claramente a certa e está livre. O resto aparece em "Em dúvida".
+Questões que você já editou à mão não mudam sozinhas: viram sugestão. Em "Movidas" você vê, desfaz ou aceita. O que você desfaz não se repete.
+Ao enviar um PDF de soluções com ano, fase ou nível errado, o app reconhece a prova pelo texto. Com o Revisor ligado, a conferência também roda de madrugada.
 
 NOVO NA VERSÃO 10
 Troque os 7 arquivos: Codigo.gs e Index mudam pouco, mas os outros 5 mudam bastante e precisam ser da mesma versão.

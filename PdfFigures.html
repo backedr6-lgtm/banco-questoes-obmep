@@ -1,4 +1,4 @@
-<script>
+<script data-primo="12.2">
     'use strict';
     /* =====================================================================
        4. MOTOR PDF.JS (RENDER VETORIAL SEM QUADRADINHOS ▯)
@@ -1014,10 +1014,11 @@
         items = items.filter((i) => i.y > H * 0.072 && i.y < H * 0.968 && !/^(CR|CN|TOTAL|NOTA)$/.test(i.s.trim()));
         if (!items.length) return none('sem texto');
         // capa: as instruções também são numeradas; as questões começam onde a contagem volta para 1
-        const nums = items.map((i) => ({ n: Number((i.s.trim().match(/^(\d{1,2})\s*\.$/) || i.s.trim().match(/^(\d{1,2})\.\s+\S/) || [])[1]), y: i.y, h: i.h })).filter((x) => x.n).sort((a, b) => a.y - b.y);
+        const nums = items.map((i) => ({ n: Number((i.s.trim().match(/^(\d{1,2})\s*\.$/) || i.s.trim().match(/^(\d{1,2})\.\s+\S/) || (/^\d{1,2}$/.test(i.s.trim()) && items.some((j) => j !== i && /^\.(\s|$)/.test(j.s) && Math.abs(j.y - i.y) < 2 && j.x - i.x - i.w > -2 && j.x - i.x - i.w < i.h * 0.7) ? [0, i.s.trim()] : 0) || [])[1]), y: i.y, h: i.h })).filter((x) => x.n).sort((a, b) => a.y - b.y);
         if (/INSTRU[ÇC][ÕO]ES/i.test(all)) {
           let max = 0, cut = null;
           nums.forEach((x) => { if (cut === null && x.n === 1 && max >= 3) cut = x.y - x.h * 1.5; max = Math.max(max, x.n); });
+          if (cut === null && (all.match(/(?:^|\s)\(?[A-E]\)(?=\s|$)/g) || []).length > 9) return none('capa com questões');
           if (cut === null) return { ok: true, questoes: [], falsas: cands.map((k) => k.id), continua: false, usadas: [] };
           items = items.filter((i) => i.y > cut); cands = cands.filter((k) => (k.box[1] + k.box[3]) / 2000 * H > cut);
         }
@@ -1753,15 +1754,15 @@
         .filter((fid) => fid && !state.figCache.has(fid) && !state.figInFlight.has(fid));
       if (!ids.length) return;
 
-      const unique = [...new Set(ids)];
-      const batches = [];
-      for (let i = 0; i < unique.length; i += 12) batches.push(unique.slice(i, i + 12));
+      const todos = [...new Set(ids)]; todos.forEach((fid) => state.figInFlight.add(fid));
+      const perto = await FigStore.ler(todos), unique = todos.filter((i) => !perto[i]), batches = [], daqui = todos.filter((i) => perto[i]);
+      if (daqui.length) batches.push(daqui);
+      for (let i = 0; i < unique.length; i += 8) batches.push(unique.slice(i, i + 8));
 
-      for (const batch of batches) {
+      await mapPool(batches, 4, async (batch) => {
         batch.forEach((fid) => state.figInFlight.add(fid));
         try {
-          const res = await callServer('apiGetFigures', state.token, batch);
-          const map = res || {};
+          const map = perto[batch[0]] ? perto : (await callServer('apiGetFigures', state.token, batch)) || {}; if (map !== perto) FigStore.por(map);
           batch.forEach((fid) => {
             state.figCache.set(fid, map[fid] || null);
           });
@@ -1779,7 +1780,7 @@
         } finally {
           batch.forEach((fid) => state.figInFlight.delete(fid));
         }
-      }
+      });
     }
 
     /* =====================================================================
@@ -1877,6 +1878,7 @@
           meta: { ...metaBase }, status: 'fila', feitos: 0, total: 0, questoes: 0, skipped: 0,
           fontWarnings: 0, erroMsg: '', cancelado: false, showThumbs: true, elapsedSec: null, pages: [], ident: null
         });
+        Retoma.poe(state.impJobs[0]);
         added++;
       }
       if (added) {
@@ -1890,12 +1892,12 @@
       state.queueRunning = true;
       try {
         while (true) {
-          const job = [...state.impJobs].reverse().find((j) => j.status === 'fila' && !j.cancelado);
+          const esp = [...state.impJobs].reverse().filter((j) => j.status === 'fila' && !j.cancelado), dep = (j) => /solu|gabarit|resolu/i.test(j.nome) || ['solucoes', 'gabarito'].includes(j.meta.tipo), job = esp.find((j) => !dep(j)) || esp[0];
           if (!job) break;
           await runJob(job);
         }
       } finally {
-        state.queueRunning = false; renderQueue(); updateBadges();
+        state.queueRunning = false; renderQueue(); updateBadges(); cpVivo();
       }
     }
 
@@ -1983,7 +1985,7 @@
         [/^(\d{1,2})\s*[.)]\s*(?=\S|$)/, 1]
       ],
       /** pages: [{ n, items, W, H }] → [{ numero, nivel, gab, partes: [{ ref, p, x0, x1, y0, y1 }] }] (y em pontos) */
-      parse(pages) {
+      parse(pages, max = 60) {
         const flow = [], topo = {};
         pages.forEach((p) => {
           const its = p.items.filter((i) => i.s.trim() && i.h > 3); p.bh = Leitor.body(its).h; if (!its.length) return;
@@ -2001,7 +2003,7 @@
         // o jeito de numerar que aparece mais, em ordem crescente
         let best = [];
         this.INICIO.forEach(([re, ni, nv], k) => {
-          const s = []; flow.forEach((l, i) => { const m = l.t.match(re); if (!m || l.x0 > l.left + 26 || (k === 3 && l.f === corpo)) return; const n = Number(m[ni]), pv = s[s.length - 1]; if (pv && (n <= pv.n || n > pv.n + 4)) return; s.push({ i, n, nivel: nv ? m[nv] : '', gab: (l.t.match(/alternativa\s*:?\s*\(?([A-E])\b/i) || [])[1] || '', so: k < 3 && l.t.length < 60 }); });
+          const s = []; flow.forEach((l, i) => { const m = l.t.match(re); if (!m || l.x0 > l.left + 26 || (k === 3 && l.f === corpo)) return; const n = Number(m[ni]), pv = s[s.length - 1]; if (n > max || pv && (n <= pv.n || n > pv.n + 4)) return; s.push({ i, n, nivel: nv ? m[nv] : '', gab: (l.t.match(/alternativa\s*:?\s*\(?([A-E])\b/i) || [])[1] || '', so: k < 3 && l.t.length < 60 }); });
           if (s.length > best.length + (k === 3 ? 2 : 0)) best = s;
         });
         if (!best.length || best[0].n > 3) return null;
@@ -2018,7 +2020,7 @@
           }
           const prox = best[k + 1] && flow[best[k + 1].i];
           partes.forEach((q, j) => { if (q.y1 === null) q.y1 = prox && prox.p === q.p && prox.c === q.c && !partes.slice(j + 1).some((z) => z.p === q.p && z.c === q.c) ? prox.y - prox.h * 1.1 : 'fim'; });
-          return { numero: String(s.n), nivel: s.nivel, gab: s.gab.toUpperCase(), partes, txt: (q) => flow.filter((l) => l.p === q.p && l.c === q.c && !cab(l)).map((l) => l.y - l.h * 0.3), topo: (q) => { const ls = flow.filter((l) => l.p === q.p && cab(l)); return ls.length ? Math.max(...ls.map((l) => l.y + l.h * 0.4)) : 0; } };
+          return { numero: String(s.n), nivel: s.nivel, gab: s.gab.toUpperCase(), partes, texto: flow.slice(s.i, fim).filter((l) => !cab(l)).map((l) => l.t).join(' ').slice(0, 6000), txt: (q) => flow.filter((l) => l.p === q.p && l.c === q.c && !cab(l)).map((l) => l.y - l.h * 0.3), topo: (q) => { const ls = flow.filter((l) => l.p === q.p && cab(l)); return ls.length ? Math.max(...ls.map((l) => l.y + l.h * 0.4)) : 0; } };
         });
       },
       /** Tinta por linha de pontos, dentro da coluna. */
@@ -2068,8 +2070,12 @@
       async ler(job, pdf) {
         const pages = [];
         for (const n of parsePageRange(job.meta.pags, pdf.numPages)) { const g = await pdf.getPage(n); try { const v = g.getViewport({ scale: 1 }), U = window.pdfjsLib.Util, tc = await g.getTextContent(); pages.push({ n, W: v.width, H: v.height, items: tc.items.filter((i) => i.str && i.str.trim()).map((i) => { const t = U.transform(v.transform, i.transform); return { s: i.str, x: t[4], y: t[5], w: i.width || 0, h: Math.hypot(t[2], t[3]), f: i.fontName }; }) }); } finally { try { g.cleanup(); } catch (e) { /* página já liberada */ } } }
+        const vazias = pages.filter((p) => p.items.length < 15); let ocr = 0;
+        if (vazias.length > pages.length * 0.3 && pages.length <= 60) for (const p of vazias) { if (job.cancelado) throw new Error('CANCELADO'); job.fase = `Lendo página escaneada ${++ocr} de ${vazias.length}, sem IA`; renderQueue(); try { p.items = await ocrItens(await getHiResPage(job, { pageNum: p.n }), p.W, p.H); } catch (e) { console.warn('OCR:', e); break; } }
         if (pages.reduce((a, p) => a + p.items.length, 0) < 40) return null;
-        const qs = this.parse(pages); if (!qs) return null;
+        let qs = this.parse(pages, FASE_MAX(job.meta)); if (!qs) return null;
+        // escaneado: se o começo de uma questão não foi achado, a anterior engoliria a solução dela; melhor deixar de fora e avisar
+        job.solFura = []; if (ocr) qs = qs.filter((q, i) => { const p = qs[i + 1]; if (!p || p.nivel !== q.nivel || Number(p.numero) === Number(q.numero) + 1) return true; for (let n = Number(q.numero); n < Number(p.numero); n++) job.solFura.push(n); return false; });
         // margens do texto no arquivo todo, por coluna
         const geral = { x0: [1, 1], x1: [0, 0], capa: false };
         qs.forEach((q) => q.partes.forEach((s) => s.p.items.forEach((i) => { const m = i.x + 5; if (m < s.a || m > s.b || i.y < s.p.H * 0.09) return; geral.x0[s.c] = Math.min(geral.x0[s.c], i.x / s.p.W); geral.x1[s.c] = Math.max(geral.x1[s.c], (i.x + i.w) / s.p.W); })));
@@ -2080,16 +2086,114 @@
       }
     };
 
+    /* ---- 11.2: mais leitura sem IA (gabaritos e escaneados) e texto das páginas para a IA de texto ---- */
+    /** Texto da página na ordem de leitura, uma linha por linha ('' se for escaneada ou com letras ilegíveis). */
+    function textoPagina(items, W) {
+      const its = (items || []).filter((i) => i.s && i.s.trim() && i.h > 2); if (its.length < 8) return '';
+      const h = Leitor.body(its).h, g = its.length > 40 ? Leitor.gutter(its, W) : null;
+      const t = (g ? [[0, g], [g, W + 1]] : [[0, W + 1]]).map(([a, b]) => Leitor.lines(its.filter((i) => { const m = i.x + Math.min(i.w, 20) / 2; return m >= a && m < b; }), h).lines.map((l) => l.t.trim()).join('\n')).join('\n');
+      return t.length > 40 && badGlyphStats(t).reliable ? t : '';
+    }
+    const itensPdf = (tc, v) => tc.items.filter((i) => i.str && i.str.trim()).map((i) => { const t = window.pdfjsLib.Util.transform(v.transform, i.transform); return { s: i.str, x: t[4], y: t[5], w: i.width || 0, h: Math.hypot(t[2], t[3]), f: i.fontName }; });
+    const Textos = {
+      ja: new Set(),
+      async doPdf(pdf, so) { const o = {}; for (let n = 1; n <= Math.min(pdf.numPages, 600); n++) { if (so && !so.includes(n)) continue; const g = await pdf.getPage(n); try { const v = g.getViewport({ scale: 1 }), t = textoPagina(itensPdf(await g.getTextContent(), v), v.width); if (t) o[n] = t; } catch (e) { console.warn('Texto da página:', e); } finally { try { g.cleanup(); } catch (e) { /* já liberada */ } } } return o; },
+      /** Só devolve se todas as páginas têm texto; senão o OCR completa depois (garante). */
+      dasPaginas(pages) { const l = pages.map((p) => [p.pageNum, textoPagina(p.items, p.pageW)]); return l.length && l.every(([, t]) => t) ? Object.fromEntries(l) : undefined; },
+      async completo(pdf, nums) { const o = await this.doPdf(pdf, nums); return nums.every((n) => o[n]) ? o : undefined; },
+      /** Texto digital e, nas páginas escaneadas, o do OCR (até 60 páginas). */
+      async comOcr(doc) {
+        const o = await this.doPdf(doc._pdf), falta = Array.from({ length: doc._pdf.numPages }, (_, i) => i + 1).filter((n) => !o[n]);
+        if (falta.length <= 60) for (const n of falta) { try { const c = await getHiResPage(doc, { pageNum: n }), t = textoPagina(await ocrItens(c, 595, 595 * c.height / c.width), 595); if (t) o[n] = t; } catch (e) { console.warn('OCR:', e); } }
+        return o;
+      },
+      /** PDFs que já estavam na fila do servidor: manda o texto, para a IA de texto poder ajudar. */
+      async garante() {
+        if (this.on || !canEdit()) return; this.on = true;
+        try { for (const j of state.srvJobs.filter((x) => (SRV_ACTIVE.includes(x.status) || x.puladas?.length) && !x.temTexto && x.temPdf && !this.ja.has(x.id))) { this.ja.add(j.id); try { await callServer('apiImportTextos', state.token, j.id, await this.comOcr(await getSrvDoc(j.id, j.nome))); j.temTexto = true; } catch (e) { console.warn('Texto do PDF:', e); } } } finally { this.on = false; }
+      }
+    };
+    /** Trocas típicas do OCR em códigos de questão e letras de alternativa. */
+    const ocrArruma = (t) => t.replace(/^N([1-3Il|])[QG0Oo]{1,2}([1-9])(?!\d)/, (_, n, q) => `N${/\d/.test(n) ? n : 1}Q${q}`).replace(/^(\(?)[ÀÁÂÃ](\)?)$/, '$1A$2');
+    /** Letra lida pelo OCR numa tabela de respostas: "Cc", "(6", "(o" são C. */
+    const ocrLetra = (t) => (/^(C[cG]|\([6oOcG]|[cG€])$/.test(t) ? 'C' : /^([ABDE])[a-z.]$/.test(t) ? t[0] : t.replace(/^(\d{1,2})[A-Z]([-–]\(?[A-E])$/, '$1$2'));
+    /** Número trocado no meio de uma sequência (12, 18, 14 → 13). */
+    const seqArruma = (a) => a.forEach((o, i) => { const p = a[i - 1], q = a[i + 1]; if (p && q && q.n === p.n + 2 && o.n !== p.n + 1) o.n = p.n + 1; });
+    /** Página escaneada: lê com o OCR do navegador. Devolve itens no mesmo formato do texto digital. */
+    async function ocrItens(canvas, W, H) {
+      const l = (await Ocr.read(canvas, [0, 0, 1000, 1000])).filter((x) => x.texto && x.conf > 35), hs = l.map((x) => (x.box[3] - x.box[1]) / 1000 * H).sort((a, b) => a - b), h = Math.max(6, (hs[hs.length >> 1] || 12) * 0.75);
+      return l.flatMap((x) => x.palavras.filter((w) => w.t.trim()).map((w) => ({ s: ocrArruma(w.t), x: w.box[0] / 1000 * W, y: x.base / 1000 * H, w: (w.box[2] - w.box[0]) / 1000 * W, h, f: 'ocr' })));
+    }
+    /** Prova escaneada ou foto: o OCR monta o texto da página; as questões saem marcadas para conferir. */
+    async function ocrDaPagina(job, page, dataUrl) {
+      if (page.ocr !== undefined || (page.items && page.items.length >= 8) || page.blank) return;
+      page.ocr = false;
+      try {
+        let c; if (job.kind === 'pdf') c = await getHiResPage(job, page); else { const im = new Image(); im.src = dataUrl; await im.decode(); c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); }
+        const W = page.pageW || 595, H = page.pageH || W * c.height / c.width, it = await ocrItens(c, W, H); if (it.length < 8) return;
+        page.items = it; page.pageW = W; page.pageH = H; page.ocr = true; page.drawn = [];
+      } catch (e) { console.warn('OCR da página:', e); }
+    }
+    /** Tabela de respostas: "1 – C", "1 C A D" (uma coluna por nível), números sobre letras, níveis lado a lado. [] quando há dúvida. */
+    function lerGabarito(items) {
+      const ocr = (items || []).some((i) => i.f === 'ocr'), its = (items || []).filter((i) => i.s && i.s.trim()).map((i) => (ocr ? { ...i, s: ocrLetra(i.s) } : i)), h = its.length ? Leitor.body(its).h : 10, L = [];
+      its.slice().sort((a, b) => a.y - b.y || a.x - b.x).forEach((i) => { let l = L.find((k) => Math.abs(k.y - i.y) < h * 0.5); if (!l) L.push(l = { y: i.y, w: [] }); let c = i.x; const cw = i.w / Math.max(1, i.s.length); i.s.split(/(\s+)/).forEach((t) => { if (t.trim()) l.w.push({ t: t.trim(), x: c }); c += t.length * cw; }); });
+      let heads = []; const out = [];
+      const num = (t) => { const m = t.match(/^(?:q\.?)?0?(\d{1,2})[ºª°.):–—-]*$/i); return m && +m[1] >= 1 && +m[1] <= 60 ? +m[1] : 0; }, let1 = (t) => (t.match(/^[(["']?([A-E])[)\]"'.,;]*$/) || [])[1] || '';
+      const lin = L.map((l) => {
+        l.w.sort((a, b) => a.x - b.x); const tk = [], hd = [];
+        l.w.forEach((w, k) => {
+          const nv = w.t.match(/^n[ií]vel[:\s]*([1-3])?$/i) || w.t.match(/^N([1-3])$/), prox = l.w[k + 1]?.t.match(/^([1-3])[ºª.:)]*$/);
+          if (nv && (nv[1] || prox)) { hd.push({ n: nv[1] || prox[1], x: w.x }); if (!nv[1]) l.w[k + 1].pula = 1; return; }
+          if (w.pula) return;
+          const j = w.t.match(/^0?(\d{1,2})[.):–—-]*\(?([A-E])\)?[.,;]?$/); if (j) { tk.push({ n: +j[1], x: w.x }, { l: j[2], x: w.x }); return; }
+          const n = num(w.t), c = let1(w.t); if (n) tk.push({ n, x: w.x }); else if (c) tk.push({ l: c, x: w.x }); else if (/^(anulada|nula|\*|X)$/i.test(w.t)) tk.push({ l: '', x: w.x }); else if (!/^([-–—:|=.]+|quest[ãa]o|quest[õo]es|alternativa|letra|resposta|op[çc][ãa]o|item)$/i.test(w.t)) tk.push({ o: 1 });
+        });
+        return { tk, hd };
+      });
+      const nivelDe = (x) => (!heads.length ? '' : heads.length === 1 ? heads[0].n : heads.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a)).n);
+      for (let i = 0; i < lin.length; i++) {
+        const { tk, hd } = lin[i]; if (hd.length) heads = hd;
+        const ns = tk.filter((t) => t.n), ls = tk.filter((t) => t.l !== undefined);
+        if (ocr && ns.length >= 4 && !ls.length) seqArruma(ns);
+        if (ns.length >= 4 && !ls.length) { const b = lin[i + 1]?.tk || [], lb = b.filter((t) => t.l !== undefined); if (lb.length === ns.length && !b.some((t) => t.n)) { ns.forEach((t, k) => out.push({ n: t.n, l: lb[k].l, v: heads.length === 1 ? heads[0].n : '' })); i++; } continue; }
+        for (let k = 0; k < tk.length; k++) {
+          if (!tk[k].n) continue; const g = []; let z = k + 1; while (tk[z] && tk[z].l !== undefined) g.push(tk[z++]);
+          if (g.length === 1) { if (!(tk[z] && tk[z].o)) out.push({ n: tk[k].n, l: g[0].l, v: nivelDe(tk[k].x), x: tk[k].x }); }
+          else if (g.length > 1 && g.length === heads.length) { const o = heads.slice().sort((a, b) => a.x - b.x); g.forEach((q, w) => out.push({ n: tk[k].n, l: q.l, v: o[w].n, x: tk[k].x })); }
+          else if (g.length > 1) return []; // várias letras e nenhum nível identificado
+          k = z - 1;
+        }
+      }
+      if (ocr) { const c = []; out.forEach((o) => { if (o.x === undefined) return; let g = c.find((k) => k.v === o.v && Math.abs(k.x - o.x) < h * 1.6); if (!g) c.push(g = { v: o.v, x: o.x, l: [] }); g.l.push(o); }); c.forEach((g) => seqArruma(g.l)); }
+      const por = {}; for (const o of out) { const m = por[o.v] = por[o.v] || {}; if (m[o.n] !== undefined && m[o.n] !== o.l) return []; m[o.n] = o.l; }
+      const res = []; for (const [v, m] of Object.entries(por)) { const k = Object.keys(m).map(Number).sort((a, b) => a - b); if (k.length < 5 || k.filter((n, i) => !i || n === k[i - 1] + 1).length < k.length * 0.9) { if (k.length > 2) return []; continue; } k.forEach((n) => { if (m[n]) res.push({ numero: String(n), letra: m[n], nivel: v }); }); }
+      return res;
+    }
+    async function gabaritoDaPagina(job, page, dataUrl) {
+      let g = lerGabarito(page.items); if (g.length) return g;
+      if ((page.items || []).length > 30) return Leitor.gabarito(page.items); // digital fora do padrão
+      try { let c; if (job.kind === 'pdf') c = await getHiResPage(job, page); else { const im = new Image(); im.src = dataUrl; await im.decode(); c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight; c.getContext('2d').drawImage(im, 0, 0); } g = lerGabarito(await ocrItens(c, c.width, c.height)); } catch (e) { console.warn('OCR do gabarito:', e); }
+      return g;
+    }
+    const semCota = (e) => /Nenhum modelo respondeu|Erro HTTP (429|5\d\d)|too many times/i.test(e?.message || '');
+
     async function runSolucoes(job, pdf) {
       const m = job.meta; job.status = 'lendo'; job.fase = 'Recortando as soluções do PDF'; renderQueue();
       const qs = await Solucoes.ler(job, pdf); if (!qs || !qs.length) return false;
       await keepSourcePdf(job);
       job.total = qs.length; job.feitos = 0; job.pages = []; const sem = []; let ok = 0;
       const crit = { fonte: m.fonte, ano: m.ano, fase: m.fase, nivel: m.nivel, trocar: m.solTrocar !== false, importId: '', originFile: '' }, lotes = [];
+      // o texto de cada solução confirma (ou corrige) a prova e a questão
+      let conf = null; job.fase = 'Conferindo de que questão é cada solução'; renderQueue();
+      try { conf = await callServer('apiSolPdf', state.token, { ...crit, nome: job.nome, certo: Boolean(m.certo) }, qs.map((q) => ({ numero: q.numero, nivel: q.nivel, texto: q.texto, itens: new Set(q.figuras.map((f) => f.ref).filter(Boolean)).size }))); } catch (e) { console.warn('Conferência:', e); }
+      if (conf) { qs.forEach((q, i) => { q.questionId = conf.ids[i] || ''; }); if (conf.prova) { ['fonte', 'ano', 'fase', 'nivel'].forEach((k) => { m[k] = conf.prova[k]; crit[k] = conf.prova[k]; }); qs.forEach((q) => { q.nivel = ''; }); } }
+      if (job.importId) qs.forEach((q) => q.figuras.forEach((f) => { f.imp = job.importId; }));
+      qs.forEach((q) => { if (q.figuras[0]) q.figuras[0].txt = String(q.texto || '').replace(/\s+/g, ' ').slice(0, 1500); });
       for (let i = 0; i < qs.length; i += 2) lotes.push(qs.slice(i, i + 2));
       const grava = async (lote) => {
         if (job.cancelado) return;
-        const r = await callServer('apiApplySolutions', state.token, crit, lote.map((q) => ({ numero: q.numero, titulo: '', nivel: q.nivel, solucao: '', figuras: q.figuras })));
+        const r = await callServer('apiApplySolutions', state.token, crit, lote.map((q) => ({ questionId: q.questionId || '', numero: q.numero, titulo: '', nivel: q.nivel, solucao: '', figuras: q.figuras })));
         ok += r.matched || 0; (r.unmatched || []).forEach((u) => sem.push(u.numero));
         (r.updated || []).forEach((u) => { const l = lote.find((q) => (r.ids || [])[lote.indexOf(q)] === u.id), f = (u.figuras || []).filter((x) => x.papel === 'solucao'); if (l) f.slice(-l.figuras.length).forEach((x, k) => state.figCache.set(x.fileId, l.figuras[k].dataUrl)); mergeQuestion(u, true); });
         job.feitos = Math.min(job.total, job.feitos + lote.length); renderQueue();
@@ -2098,7 +2202,7 @@
       const gabs = qs.filter((q) => q.gab).map((q) => ({ numero: q.numero, letra: q.gab })); let ng = 0;
       if (gabs.length) try { const a = await callServer('apiApplyGabaritos', state.token, m, gabs); ng = a.matched || 0; (a.updated || []).forEach((u) => { const q = state.questions.find((x) => x.id === u.id); if (q) q.gabarito = u.gabarito; }); } catch (e) { console.warn('Gabaritos:', e); }
       job.fase = ''; job.status = ok ? 'done' : 'err';
-      job.solNote = [`${plural(ok, 'solução ligada', 'soluções ligadas')} sem IA`, ng && plural(ng, 'gabarito aplicado', 'gabaritos aplicados'), sem.length && `sem questão no banco: ${sem.join(', ')}. Importe a prova ${m.fonte} ${m.ano}, ${m.fase}ª fase, nível ${m.nivel}, e envie este PDF de novo`].filter(Boolean).join(' · ');
+      job.solNote = [`${plural(ok, 'solução ligada', 'soluções ligadas')} sem IA`, job.solFura?.length && `não achei onde começam as soluções ${job.solFura.join(', ')} (página escaneada): recorte em Importar > Figuras das soluções`, conf?.prova && `pelo texto, este PDF é da prova ${conf.prova.fonte} ${conf.prova.ano}, ${conf.prova.fase}ª fase, nível ${conf.prova.nivel}`, conf?.mudou?.length && `corrigidas pelo texto: ${conf.mudou.slice(0, 4).map((x) => `${x.numero} → ${x.para}`).join('; ')}`, ng && plural(ng, 'gabarito aplicado', 'gabaritos aplicados'), sem.length && `sem questão no banco: ${sem.join(', ')}. Importe a prova ${m.fonte} ${m.ano}, ${m.fase}ª fase, nível ${m.nivel}, e envie este PDF de novo`].filter(Boolean).join(' · ');
       job.erroMsg = [job.erroMsg, job.solNote].filter(Boolean).join(' '); renderQueue(); renderBank(); updateBadges();
       toast(`${job.nome}: ${job.solNote}.`, ok ? 'ok' : 'warn', 8000);
       return true;
@@ -2118,6 +2222,12 @@
       return html;
     }
 
+    /** A questão inteira para leitura: enunciado, itens, alternativas e figuras. */
+    function qLeitura(q) {
+      const f = qFigs(q).filter((x) => x.papel !== 'solucao');
+      return `${q.enunciado ? `<p class="q-text">${mathHtml(q.enunciado)}</p>` : ''}${(q.itens || []).map((i) => `<p><b>${esc(i.letra)})</b> ${mathHtml(i.texto)}</p>`).join('')}${Object.entries(q.alternativas || {}).filter(([, v]) => v).map(([k, v]) => `<p class="${k === q.gabarito ? 'sol-cert' : ''}"><b>${k})</b> ${mathHtml(v)}</p>`).join('')}<div class="sol-figs">${f.map((x) => figImgHtml(x, 'Figura')).join('')}</div>`;
+    }
+
     /* ---- Painel de soluções: o que falta, prova por prova ---- */
     function solGrupos() {
       const g = new Map();
@@ -2128,7 +2238,7 @@
       const box = document.getElementById('solBox'); if (!box) return;
       const gs = solGrupos(), falta = state.solFalta !== false, vis = gs.filter((g) => !falta || g.l.some((q) => !temSol(q)));
       const tot = state.questions.length, com = state.questions.filter(temSol).length;
-      box.innerHTML = `<div class="sol-top"><div><b class="sol-n">${com}</b> de ${tot} questões têm solução</div><label class="switch-row small"><input type="checkbox" ${falta ? 'checked' : ''} data-change="solFalta" data-j0="@checked"> Só provas com alguma faltando</label></div>
+      box.innerHTML = `<div class="sol-top">${canEdit() ? '<button type="button" class="btn btn-sm" data-act="confAbre">Conferir se estão na questão certa</button>' : ''}<div><b class="sol-n">${com}</b> de ${tot} questões têm solução</div><label class="switch-row small"><input type="checkbox" ${falta ? 'checked' : ''} data-change="solFalta" data-j0="@checked"> Só provas com alguma faltando</label></div>
         ${vis.length ? `<div class="sol-l">${vis.map((g) => {
     const c = g.l.filter(temSol).length, ord = g.l.slice().sort((a, b) => (parseInt(a.numero, 10) || 999) - (parseInt(b.numero, 10) || 999));
     return `<section class="sol-g"><header><strong>${esc(g.fonte)} ${esc(g.ano)}</strong><span class="small mut">${g.fase && g.fase !== 'Única' ? `${esc(g.fase)}ª fase · ` : ''}${/^\d/.test(g.nivel) ? `Nível ${esc(g.nivel)}` : esc(g.nivel || '')}</span><span class="small sol-c">${c} de ${g.l.length}</span>${canEdit() ? `<button type="button" class="btn btn-xs btn-soft" data-act="solEnviar" data-s0="${esc(g.fonte)}" data-s1="${esc(g.ano)}" data-s2="${esc(g.fase)}" data-s3="${esc(g.nivel)}">Enviar PDF</button>` : ''}</header>
@@ -2140,10 +2250,10 @@
       const q = state.questions.find((x) => x.id === id); if (!q) return;
       if (!temSol(q)) { if (canEdit()) { window.openQuestionEditor(id); setTimeout(() => document.getElementById('mqSolucao').focus(), 80); } return; }
       document.getElementById('solVTitle').textContent = `${q.fonte} ${q.ano}${q.numero ? ` · Questão ${q.numero}` : ''}`;
-      const f = qFigs(q).filter((x) => x.papel !== 'solucao');
-      document.getElementById('solVBody').innerHTML = `<div class="sol-v"><div><h3>Questão</h3>${q.enunciado ? `<p class="q-text">${mathHtml(q.enunciado)}</p>` : ''}${(q.itens || []).map((i) => `<p><b>${esc(i.letra)})</b> ${mathHtml(i.texto)}</p>`).join('')}${Object.entries(q.alternativas || {}).filter(([, v]) => v).map(([k, v]) => `<p class="${k === q.gabarito ? 'sol-cert' : ''}"><b>${k})</b> ${mathHtml(v)}</p>`).join('')}<div class="sol-figs">${f.map((x) => figImgHtml(x, 'Figura')).join('')}</div></div><div><h3>Solução</h3>${solHtml(q)}</div></div>
-        ${canEdit() ? `<div class="sol-b"><button type="button" class="btn btn-soft" data-act="solEditar" data-s0="${q.id}">Editar</button><button type="button" class="btn btn-danger" data-act="solTirar" data-s0="${q.id}">Tirar a solução</button></div>` : ''}`;
-      openModal('modalSolucao'); const falta = qFigIds([q], true).filter((x) => !state.figCache.has(x));
+      const rev = canEdit() && confSug(q);
+      document.getElementById('solVBody').innerHTML = `<div class="sol-v"><div>${canEdit() ? `<section class="cmp ${rev ? 'atual' : ''}" id="cmpAtual"><h3>${rev ? 'Está nesta questão' : 'Questão'}</h3><div class="cmp-c">${qLeitura(q)}</div></section><section class="cmp outra" id="confOutra">${rev ? confOutra(q, rev) : ''}</section>` : `<h3>Questão</h3>${qLeitura(q)}`}</div><div><h3>Solução</h3>${solHtml(q)}</div></div>
+        ${canEdit() ? `<div class="sol-b"><button type="button" class="btn btn-soft" data-act="solEditar" data-s0="${q.id}">Editar</button><button type="button" class="btn btn-danger" data-act="solTirar" data-s0="${q.id}">Tirar a solução</button></div>${confBarra(q)}` : ''}`;
+      openModal('modalSolucao'); const falta = [...qFigIds([q], true), ...(rev ? qFigIds([rev]) : [])].filter((x) => !state.figCache.has(x));
       if (falta.length) prefetchVisibleFigures(falta).then(() => { if (document.getElementById('modalSolucao').classList.contains('open')) ACTIONS.solVer(id); });
     };
     ACTIONS.solEditar = (id) => { closeModal('modalSolucao'); window.openQuestionEditor(id); };
@@ -2184,7 +2294,7 @@
           job.fase = ''; job.feitos = 0;
           if (job.meta.background && !semIaOk(job.meta)) {
             if (job.size > SRV_MAX_BYTES) toast(`${job.nome} passa de 25 MB: será lido pelo navegador (mantenha a aba aberta).`, 'warn', 6000);
-            else { await sendJobToServer(job, buf, pdf.numPages); return; }
+            else { await sendJobToServer(job, buf, pdf.numPages, await Textos.completo(pdf, parsePageRange(job.meta.pags, pdf.numPages)).catch(() => undefined)); return; }
           }
           const nums = parsePageRange(job.meta.pags, pdf.numPages);
           job.total = nums.length; renderQueue();
@@ -2240,7 +2350,97 @@
       toast(`${job.nome}: ${m.tipo} · ${m.fonte} ${m.ano} · Fase ${m.fase} · Nível ${m.nivel} (${r.via})`, 'info', 5000);
     }
 
+    /* ---- 12.2: que documento é este? Primeiro o nome, depois o conteúdo; IA só para o que faltar ---- */
+    const KNOWN_SOURCES_ = [
+      ['OBMEP', /ob?mep/], ['OBM', /(^|[^a-z])obm([^a-z]|$)/], ['ENEM', /enem/], ['FUVEST', /fuvest/],
+      ['UNICAMP', /unicamp/], ['ITA', /(^|[^a-z])ita([^a-z]|$)/], ['IME', /(^|[^a-z])ime([^a-z]|$)/],
+      ['OBF', /(^|[^a-z])obf([^a-z]|$)/], ['OBQ', /(^|[^a-z])obq([^a-z]|$)/], ['OBA', /(^|[^a-z])oba([^a-z]|$)/],
+      ['OBI', /(^|[^a-z])obi([^a-z]|$)/], ['OMERJ', /omerj/], ['Canguru', /canguru|kangaroo/],
+      ['UFPA', /ufpa/], ['IFPA', /ifpa/], ['PISA', /(^|[^a-z])pisa([^a-z]|$)/], ['SAEB', /saeb/]
+    ];
+
+    function stripAccents_(s) {
+      return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    }
+    function heuristicIdentify_(nome, texto) {
+      const name = stripAccents_(nome).replace(/\.[a-z0-9]{2,4}$/, ''), body = stripAccents_(texto).slice(0, 2500), hay = ' ' + name + ' ' + body + ' ', out = {};
+      // nomes oficiais: pf1n1 (prova), sf1n1 (solução), gf1n1 (gabarito)
+      const cod = name.match(/(?:^|[^a-z])([psg])f([12])[\s_\-]*n([123])(?![0-9])/), solNome = /soluc|solu_+(?:es|o)|resoluc|resolu_+(?:es|o)|resolvid/.test(name), junto = /provas?[\s_\-]*(?:e|com|\+|&)[\s_\-]*(?:as[\s_\-]*)?(?:soluc|solu_|resol|gabar)/.test(name);
+      const nSol = (body.match(/solucao/g) || []).length;
+      if (/banco[\s_\-]*(de)?[\s_\-]*(questoes|problemas)|(^|[^a-z])banco([^a-z]|$)/.test(name) || /banco de (questoes|problemas)/.test(body.slice(0, 600))) out.tipo = 'banco';
+      else if (solNome && !junto) out.tipo = 'solucoes';
+      else if (/gabarito/.test(name) && !junto) out.tipo = 'gabarito';
+      else if (cod) out.tipo = { p: 'prova', s: 'solucoes', g: 'gabarito' }[cod[1]];
+      else if (nSol >= 3 && (/^\s*(solucao|solucoes|resolucao)/.test(body.slice(0, 200)) || (body.match(/questao\s*\d+\s*[-–—]?\s*solucao/g) || []).length >= 2)) out.tipo = 'solucoes';
+      else if (/gabarito/.test(body.slice(0, 400)) && !/prova|caderno/.test(name)) out.tipo = 'gabarito';
+      else if (/lista[\s_\-]*(de)?[\s_\-]*exerc|(^|[^a-z])lista([^a-z]|$)/.test(name)) out.tipo = 'lista';
+      else if (/prova|caderno|questao|questoes|exame/.test(hay)) out.tipo = 'prova';
+
+      [name, body].forEach(function (t) { for (let i = 0; i < KNOWN_SOURCES_.length && !out.fonte; i++) if (KNOWN_SOURCES_[i][1].test(t)) out.fonte = KNOWN_SOURCES_[i][0]; });
+      if (!out.fonte && cod) out.fonte = 'OBMEP';
+      const ano = (name.match(/(19[5-9]\d|20[0-3]\d)/) || body.match(/(19[5-9]\d|20[0-3]\d)/) || [])[1]; if (ano) out.ano = ano;
+
+      // o nome do arquivo vale mais que o texto da capa
+      const acha = function (t, l) { for (let i = 0; i < l.length; i++) { const m = t.match(l[i]); if (m) return m[1]; } return ''; };
+      const nivel = (cod && cod[3]) || acha(name, [/n(?:i|_+)vel[\s_\-]*([123])(?![0-9])/, /(?:^|[^a-z0-9])n([123])(?![0-9])/, /f[12][\s_\-]*n([123])(?![0-9])/]) || acha(' ' + body, [/n(?:i|_+)vel[\s_\-]*([123])(?![0-9])/, /(?:^|[^a-z0-9])n([123])(?![0-9])/]);
+      if (nivel) out.nivel = nivel;
+      if (out.tipo === 'banco') { const ns = {}; (body.match(/nivel\s*[123]/g) || []).forEach(function (m) { ns[m.slice(-1)] = 1; }); if (Object.keys(ns).length > 1 || !nivel) out.nivel = 'Geral'; }
+      // "2ª Fase 1. Ana…": o ordinal antes de "fase" vale mais que o número que vem depois (é o da questão)
+      const fase = (cod && cod[2]) || acha(name, [/(?:^|[^0-9])([12])\s*[aªº°]?[\s_\-]*fase/, /fase[\s_\-]*([12])(?![0-9])/, /ob?mep[\s_\-]+([12])[\s_\-]+(?:19|20)\d\d/, /(?:19|20)\d\d[\s_\-]+([12])[\s_\-]+n/, /n[123][\s_\-]*f([12])(?![0-9])/, /(?:^|[^a-z0-9])f([12])(?![0-9])/]) || acha(' ' + body, [/([12])\s*[aªº°]\s*fase/, /fase[\s_\-]*([12])(?![0-9])/, /([12])\s*[aªº°]?\s*fase/]);
+      if (fase) out.fase = fase; else if (/fase[\s_\-]*unica/.test(hay)) out.fase = 'Única';
+      if (out.tipo === 'banco') out.fase = 'Única';
+      if (!out.tipo && out.fonte && out.fase && !/soluc|gabarit/.test(hay)) out.tipo = 'prova';
+      return out;
+    }
+
+
+    /** Conta, no PDF inteiro, sinais de solução e listas de alternativas. */
+    async function docSinais(pdf) {
+      let sol = 0, alt = 0;
+      for (let n = 1; n <= Math.min(16, pdf.numPages); n++) {
+        const g = await pdf.getPage(n);
+        try {
+          const v = g.getViewport({ scale: 1 }), its = itensPdf(await g.getTextContent(), v); if (its.length < 15) continue; const h = Leitor.body(its).h, gt = its.length > 40 ? Leitor.gutter(its, v.width) : null;
+          (gt ? [[0, gt], [gt, v.width + 1]] : [[0, v.width + 1]]).forEach(([a, b]) => Leitor.lines(its.filter((i) => { const m = i.x + Math.min(i.w, 20) / 2; return m >= a && m < b; }), h).lines.forEach((l) => {
+            const t = l.t.trim(); if (/^(?:N[1-3]\s*Q\s*\d+\s*[-–—:]?\s*)?solu[çc][ãa]o\b/i.test(t) || /^quest[ãa]o\s*\d+\s*[-–—:.]?\s*(?:solu|\(?alternativa|resposta)/i.test(t) || /^\d{1,2}\s*[.)–-]?\s*\(?\s*alternativa\s*:?\s*\(?[A-E]\b/i.test(t) || /^\(?alternativa\s*:?\s*\(?[A-E]\)?\s*\.?$/i.test(t)) sol++;
+            if (/^\(?A\s*\)/.test(t)) alt++;
+          }));
+        } finally { try { g.cleanup(); } catch (e) { /* já liberada */ } }
+      }
+      return { sol, alt };
+    }
+    /** Preenche a identificação sem IA. Devolve true quando não falta nada. */
+    async function identLocal(job, pdf) {
+      const m = job.meta, nome = heuristicIdentify_(job.nome, ''); let texto = '';
+      if (pdf) for (let n = 1; n <= Math.min(2, pdf.numPages); n++) { const g = await pdf.getPage(n); try { const t = (await g.getTextContent()).items.map((i) => i.str).join(' ').replace(/\s+/g, ' ').trim(); if (badGlyphStats(t).reliable) texto += ` ${t.slice(0, 1200)}`; } finally { try { g.cleanup(); } catch (e) { /* já liberada */ } } }
+      const h = heuristicIdentify_(job.nome, texto);
+      if (pdf && !['banco', 'gabarito'].includes(nome.tipo)) { const c = await docSinais(pdf).catch(() => null); if (c) { if (c.sol >= 3 && c.sol > c.alt) h.tipo = 'solucoes'; else if (h.tipo === 'solucoes' && nome.tipo !== 'solucoes' && c.alt >= 5 && !c.sol) h.tipo = 'prova'; } }
+      m.certo = Boolean(nome.ano && nome.fase && nome.nivel); job.identTipo = h.tipo || '';
+      const full = Boolean(h.tipo && h.fonte && h.ano && h.fase && h.nivel);
+      if (full) applyIdent(job, { ...h, via: 'nome e conteúdo' });
+      return { full, h };
+    }
+    const FASE_MAX = (m) => (/^ob?mep/i.test(m.fonte) ? { 1: 20, 2: 6 }[m.fase] || 60 : 60);
+    /** Capa, contracapa ou folha de instruções: não tem questão para ler. */
+    function ehCapa(job, page) {
+      const t = (page.items || []).map((i) => i.s).join(' '), ponta = page.pageNum === 1 || page === job.pages[job.pages.length - 1] || page.pageNum === job.pages.length;
+      return ponta && (t.match(/\([A-E]\)/g) || []).length < 4 && /instru[çc][õo]es|cart[ãa]o.?resposta|n[ãa]o abra|boa prova|nome completo|preencha|realiza[çc][ãa]o|patroc[íi]n/i.test(t) && !/quest[ãa]o\s*0?1\b[^]{80,}/i.test(t.replace(/instru[^]*?(?=quest)/i, ''));
+    }
+    const temConteudo = (page) => (page.items || []).map((i) => i.s).join('').replace(/\s/g, '').length > 160 || (page.candidates || []).length > 1 || (!(page.items || []).length && !page.blank);
+    /** O usuário diz que o tipo está errado: apaga o que esta leitura criou e lê de novo como o tipo certo. */
+    ACTIONS.jobTipo = async (id, tipo) => {
+      const j = state.impJobs.find((x) => x.id === id); if (!j || j.meta.tipo === tipo) return;
+      const qs = state.questions.filter((q) => q.originFile === j.nome && (q._jobId === j.id || (j.importId && q.importId === j.importId)));
+      if (qs.length && !await askConfirm({ title: 'Ler de novo com o tipo certo?', message: `${plural(qs.length, 'questão criada', 'questões criadas')} por esta leitura ${qs.length === 1 ? 'vai' : 'vão'} para a lixeira (7 dias) e o arquivo é lido outra vez.`, confirmLabel: 'Ler de novo' })) { renderQueue(); return; }
+      try {
+        const sv = state.srvJobs.find((x) => x.id === j.importId); if (sv && SRV_ACTIVE.includes(sv.status)) await callServer('apiImportCancel', state.token, sv.id);
+        if (qs.length) { await callServer('apiDeleteQuestionsBatch', state.token, qs.map((q) => q.id)); const s = new Set(qs.map((q) => q.id)); state.questions = state.questions.filter((q) => !s.has(q.id)); }
+        Object.assign(j, { meta: { ...j.meta, tipo, autoIdent: false, certo: true }, status: 'fila', erroMsg: '', solNote: '', noServidor: 0, cancelado: false, pages: [], showThumbs: false }); renderQueue(); renderBank(); updateBadges(); processQueue();
+      } catch (e) { toast(e.message, 'err', 7000); }
+    };
+
     async function identifyJob(job, pdf, imgDataUrl) {
+      let loc = null; try { loc = await identLocal(job, pdf); if (loc.full) return; } catch (e) { console.warn('Identificação local:', e); }
       try {
         const images = [];
         let texto = '';
@@ -2270,8 +2470,10 @@
         const r = await callServer('apiIdentifyDocument', state.token, {
           nome: job.nome, texto: texto.trim(), images, paginas, useAi: Boolean(state.settings.aiConfigured)
         });
+        if (job.identTipo) r.tipo = job.identTipo;
         applyIdent(job, r);
       } catch (e) {
+        if (loc?.h) applyIdent(job, { ...loc.h, via: 'nome do arquivo' });
         console.warn('Identificação automática falhou:', e);
       }
     }
@@ -2501,7 +2703,12 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     /** Uma página: primeiro as regras; a IA lê só o que elas não garantem. Mesmo formato da resposta da IA. */
     async function readPage(job, page, dataUrl) {
       const m = job.meta; let r = null;
-      try { r = await readPageLocal(job, page); } catch (e) { console.warn('Leitor:', e); }
+      if (['prova', 'lista'].includes(m.tipo) && m.semIa !== false) await ocrDaPagina(job, page, dataUrl);
+      try { r = await readPageLocal(job, page); if (r?.ok && page.ocr) { const l = r.questoes; if (l.length < 3 || l.some((q, i) => !Number(q.numero) || (i && Number(q.numero) !== Number(l[i - 1].numero) + 1))) r = { ok: false, motivo: 'escaneada', questoes: [] }; else l.forEach((q) => q.duvida.push('lida por OCR')); } } catch (e) { console.warn('Leitor:', e); }
+      if (r?.ok && !r.questoes.length && !(r.gabaritos || []).length || (r && !r.ok && page.pageNum === 1 && ehCapa(job, page))) {
+        if (ehCapa(job, page)) { page.nota = 'Capa'; job.semIa = (job.semIa || 0) + 1; return { questoes: [], solucoes: [], gabaritos: [] }; }
+        if (temConteudo(page)) r = { ok: false, motivo: 'nada reconhecido', questoes: [] }; // tem conteúdo e as regras não viram questão: a IA olha
+      }
       const boas = r?.ok ? r.questoes.filter((q) => !q.duvida.length) : [], ruins = r?.ok ? r.questoes.filter((q) => q.duvida.length) : [];
       const local = (qs) => ({ questoes: qs.map((q) => ({ ...q, viaRegras: true })), solucoes: [], gabaritos: r.gabaritos || [], ignorar: r.falsas || [] });
       page.motivos = ruins.map((q) => `${q.numero}: ${q.duvida.join(', ')}`);
@@ -2510,20 +2717,21 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       if (r && !r.ok && r.motivo === 'sem texto' && m.tipo === 'prova' && (page.pageNum === 1 || page === job.pages[job.pages.length - 1]) && job.pages.filter((p) => (p.items || []).length > 20).length >= job.pages.length * 0.6) { page.nota = 'Capa'; job.semIa = (job.semIa || 0) + 1; return { questoes: [], solucoes: [], gabaritos: [] }; }
       const naoLida = () => { if (r?.ok) return local(r.questoes); throw new Error('Esta página precisa de IA (sem texto digital ou com diagramação fora do padrão).'); };
       if (!state.settings.aiConfigured) return naoLida();
-      if (m.background) { job.paraServidor.push(page.pageNum); return r?.ok ? local(boas) : { questoes: [], solucoes: [], gabaritos: [] }; }
+      if (m.background || job.semCota) { job.paraServidor.push(page.pageNum); page.noServidor = true; return r?.ok ? local(r.questoes) : { questoes: [], solucoes: [], gabaritos: [] }; }
       const cands = page.candidates || [], images = [dataUrl];
       if (cands.length) images.push(await Figuras.annotate(dataUrl, cands));
       const so = ruins.length && boas.length && !r.continua ? ruins.map((q) => q.numero) : [];
-      const ask = (tarefa) => callServer('apiAiGenerate', state.token, { prompt: promptQuestoes(job, page, cands.length > 0) + (so.length ? `\nTranscreva SOMENTE as questões de número ${so.join(', ')}; as outras já foram lidas.` : ''), images, tarefa, expectJson: true, cache: m.atualizar ? '' : [job.nome, job.size, page.pageNum, m.tipo, m.nivel, so.join(), tarefa, 'v7'].join('|') });
+      const ask = (tarefa) => callServer('apiAiGenerate', state.token, { prompt: promptQuestoes(job, page, cands.length > 0) + (so.length ? `\nTranscreva SOMENTE as questões de número ${so.join(', ')}; as outras já foram lidas.` : ''), images, texto: textoPagina(page.items, page.pageW), tarefa, expectJson: true, cache: m.atualizar ? '' : [job.nome, job.size, page.pageNum, m.tipo, m.nivel, so.join(), tarefa, 'v8'].join('|') });
       let res;
       try { res = await ask(m.tier === 'pro' ? 'dificil' : 'ler'); }
-      catch (e) { if (r?.ok) { page.nota = 'Sem IA disponível agora: lida por regras, confira.'; return local(r.questoes); } throw e; }
+      catch (e) { if (semCota(e) && podeServidor(job)) { if (!r?.ok) throw e; job.semCota = true; job.paraServidor.push(page.pageNum); page.noServidor = true; return local(r.questoes); } if (r?.ok) { page.nota = 'Sem IA disponível agora: lida por regras, confira.'; return local(r.questoes); } throw e; }
       let qs = Array.isArray(res?.questoes) ? res.questoes : Array.isArray(res) ? res : [];
       // resposta fraca (questão faltando, objetiva sem alternativas): segunda leitura com o modelo mais forte
       const fraca = (list) => list.some((q) => String(q?.tipo) === 'objetiva' && Object.values(q.alternativas || {}).filter((v) => String(v || '').trim()).length < 4 && !(q.figuras || []).some((f) => f.papel === 'alternativa')) || (r?.ok && (so.length ? so : r.questoes.map((q) => q.numero)).some((n) => !list.some((q) => String(q?.numero) === n)));
       if (m.tier !== 'pro' && m.tipo !== 'solucoes' && fraca(qs)) {
         try { const r2 = await ask('dificil'), q2 = Array.isArray(r2?.questoes) ? r2.questoes : []; if (q2.length >= qs.length && !(fraca(q2) && !fraca(qs))) { res = r2; qs = q2; } } catch (e) { console.warn('Segunda leitura:', e); }
       }
+      { const tp = page.ocr ? '' : textoPagina(page.items, page.pageW); if (tp) qs.forEach((q) => { if (q && numerosEstranhos(q, tp).length) q.conferir = true; }); }
       if (!so.length) return res;
       const lidas = qs.filter((q) => so.includes(String(q?.numero)));
       const falta = ruins.filter((q) => !lidas.some((l) => String(l.numero) === q.numero));
@@ -2535,14 +2743,16 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       const dataUrl = await getPageImage(job, page);
       if (m.tipo === 'gabarito') {
         const textHint = page.cleanText ? `\nTexto auxiliar do PDF (use só se coincidir):\n<<<${page.cleanText.slice(0, 3500)}>>>` : '';
-        const loc = await readPageLocal(job, page);
-        if (loc) job.semIa = (job.semIa || 0) + 1;
-        const res = loc || await callServer('apiAiGenerate', state.token, {
+        const loc = await gabaritoDaPagina(job, page, dataUrl).catch(() => []);
+        if (loc.length) job.semIa = (job.semIa || 0) + 1;
+        else if (job.semCota || (m.background && job.kind === 'pdf' && state.settings.aiConfigured)) { job.paraServidor.push(page.pageNum); return 0; }
+        if (loc.length) { const por = {}; loc.forEach((g) => (por[g.nivel] = por[g.nivel] || new Set()).add(Number(g.numero))); Object.entries(por).forEach(([v, k]) => { const f = []; for (let n = 1; n < Math.max(...k); n++) if (!k.has(n)) f.push(n); if (f.length) (job.gabFalta = job.gabFalta || []).push(`${v ? `nível ${v}: ` : ''}${f.join(', ')}`); }); }
+        const res = loc.length ? { gabaritos: loc } : await callServer('apiAiGenerate', state.token, {
           prompt: `Analise este GABARITO (${m.fonte} ${m.ano} Fase ${m.fase} Nível ${m.nivel}). Retorne APENAS JSON: {"gabaritos":[{"numero":"1","letra":"A"}]}.${textHint}`,
-          images: [dataUrl], tarefa: 'ler', expectJson: true
+          images: [dataUrl], texto: textoPagina(page.items, page.pageW), tarefa: 'ler', expectJson: true
         });
         const gabs = Array.isArray(res?.gabaritos) ? res.gabaritos : [];
-        const applied = await callServer('apiApplyGabaritos', state.token, m, gabs);
+        const applied = await callServer('apiApplyGabaritos', state.token, m, gabs); job.gabLidos = (job.gabLidos || 0) + gabs.length; job.gabOk = (job.gabOk || 0) + (applied.matched || 0);
         (applied.updated || []).forEach((u) => { const q = state.questions.find((x) => x.id === u.id); if (q) q.gabarito = u.gabarito; });
         return applied.matched || 0;
       }
@@ -2662,7 +2872,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
           enunciado: p.enunciado, alternativas: p.alternativas, tipo, itens: p.itens, figuras,
           solucao: String(p.raw.solucao || '').trim(),
           gabarito: String(p.raw.gabarito || '').toUpperCase().replace(/[^A-E]/g, '').slice(0, 1),
-          status: (!questionGlyphOk(draft) || p.extraFig || p.raw.continua || p.raw.duvida?.length) ? 'revisar' : 'ok',
+          status: (!questionGlyphOk(draft) || p.extraFig || p.raw.continua || p.raw.conferir || (res?._porTexto && /figura|desenho|abaixo|ao lado|gráfico|tabela/i.test(String(p.raw.enunciado))) || p.raw.duvida?.length) ? 'revisar' : 'ok',
           originFile: job.nome, originPage: page.pageNum, importId: job.importId || '', viaRegras: Boolean(p.raw.viaRegras)
         });
       }
@@ -2725,10 +2935,18 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       }
       notes.push(`${matched} solução(ões) ligada(s) às questões`);
       if (unmatched.length) notes.push(`${unmatched.length} sem questão correspondente: ${unmatched.slice(0, 4).join('; ')}${unmatched.length > 4 ? '…' : ''}`);
+      if (matched) callServer('apiSolConferir', state.token, false).then((r) => { if (r.res.movidas) { refreshQuestionsFromServer(); toast(`${plural(r.res.movidas, 'solução foi', 'soluções foram')} para a questão certa. Veja em Revisor > Soluções.`, 'ok', 8000); } }).catch((e) => console.warn('Conferência:', e));
       job.solNote = notes.join(' · ');
     }
 
+    const podeServidor = (job) => job.kind === 'pdf' && Boolean(job.importId) && state.settings.provider === 'gemini';
+    /** Números do enunciado que não aparecem no texto da página. */
+    function numerosEstranhos(raw, texto) {
+      if (!texto || texto.length < 80) return []; const tem = new Set((texto.match(/\d+/g) || []).map(Number)), junto = texto.replace(/(\d)[\s.,]+(?=\d)/g, '$1'), e = [raw.enunciado, ...(raw.itens || []).map((i) => i?.texto)].join(' ').replace(/(\d)[.\s](?=\d{3}\b)/g, '$1');
+      return [...new Set(e.match(/\d+/g) || [])].filter((n) => !tem.has(Number(n)) && !junto.includes(n));
+    }
     async function runJobAiExtraction(job) {
+      job.semCota = false; job.gabLidos = 0; job.gabOk = 0; job.gabFalta = null;
       if (!state.settings.aiConfigured && !semIaOk(job.meta)) {
         toast('A IA não está configurada no servidor.', 'warn');
         return;
@@ -2751,19 +2969,22 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
           job.questoes += n;
           page.status = 'done';
         } catch (err) {
-          page.status = 'err'; page.err = err.message;
+          if (semCota(err) && podeServidor(job)) { job.semCota = true; job.paraServidor.push(page.pageNum); page.status = 'done'; page.nota = 'Sem cota de IA agora: o servidor lê depois.'; }
+          else { page.status = 'err'; page.err = err.message; }
         } finally {
           job.feitos++; renderQueue(); renderBank(); updateBadges();
         }
       });
 
       if (!job.cancelado) { try { await finalizeJobExtras(job); } catch (e) { console.warn('Pós-processamento:', e); } }
+      if (job.gabLidos) job.solNote = [`${job.gabOk} de ${plural(job.gabLidos, 'resposta aplicada', 'respostas aplicadas')}`, job.gabOk < job.gabLidos && `${job.gabLidos - job.gabOk} sem questão no banco: importe antes a prova ${job.meta.fonte} ${job.meta.ano}, ${job.meta.fase}ª fase`, job.gabFalta && `não deu para ler com certeza estas respostas, complete à mão: ${job.gabFalta.join('; ')}`, job.solNote].filter(Boolean).join(' · ');
       if (!job.cancelado && job.paraServidor.length) {
         const pags = [...new Set(job.paraServidor)].sort((a, b) => a - b);
         try {
           if (!job.importId) throw new Error('o PDF não foi guardado no Drive');
-          await callServer('apiImportReread', state.token, job.importId, 0, { paginas: pags, meta: job.meta });
-          job.solNote = [job.solNote, `${pags.length} página(s) seguem para a IA no servidor (${pags.join(', ')}); pode fechar o app`].filter(Boolean).join(' · ');
+          await callServer('apiImportReread', state.token, job.importId, 0, { paginas: pags, meta: job.meta, textos: Textos.dasPaginas(job.pages.filter((p) => pags.includes(p.pageNum))) });
+          job.solNote = [job.solNote, `${plural(pags.length, 'página segue', 'páginas seguem')} para a IA no servidor (${pags.join(', ')})${job.semCota ? ', que espera a cota voltar' : ''}; pode fechar o app`].filter(Boolean).join(' · ');
+          job.noServidor = pags.length; job.showThumbs = false; job.pages.forEach((p) => { if (pags.includes(p.pageNum)) p.noServidor = true; });
           loadServerImports();
         } catch (e) { job.erroMsg = `Páginas ${pags.join(', ')} ficaram sem IA: ${e.message}`; }
       }
@@ -2800,9 +3021,9 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       return canEdit() && state.settings.aiConfigured && state.settings.provider === 'gemini';
     }
 
-    async function sendJobToServer(job, buf, numPages) {
+    async function sendJobToServer(job, buf, numPages, textos) {
       job.status = 'enviando'; job.total = 1; job.feitos = 0; renderQueue(); updateBadges();
-      const r = await callServer('apiImportCreate', state.token, { nome: job.nome, base64: bufferToBase64(buf), totalPages: numPages, meta: job.meta });
+      const r = await callServer('apiImportCreate', state.token, { nome: job.nome, base64: bufferToBase64(buf), totalPages: numPages, meta: job.meta, textos });
       state.impJobs = state.impJobs.filter((x) => x.id !== job.id);
       renderQueue(); updateBadges();
       toast(`${job.nome} foi enviado ao servidor (${r.total} páginas). Pode fechar o app: a leitura continua sozinha.`, 'ok', 9000);
@@ -2812,9 +3033,10 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     async function loadServerImports() {
       if (!state.user || !canEdit()) return;
       let jobs;
-      try { jobs = await callServer('apiImportList', state.token); } catch (e) { return; }
+      await fundoSemeia(); fundoPinta(); renderServerImports();
+      try { jobs = await callServer('apiImportList', state.token); } catch (e) { Fundo.off = true; fundoPinta(); renderServerImports(); clearTimeout(state.srvTimer); state.srvTimer = setTimeout(loadServerImports, 20000); return; }
       const before = new Map(state.srvJobs.map((j) => [j.id, j.status]));
-      state.srvJobs = jobs || [];
+      state.srvJobs = jobs || []; fundoGuarda(before);
       let reload = false;
       state.srvJobs.forEach((j) => {
         const was = before.get(j.id);
@@ -2828,9 +3050,17 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       renderServerImports();
       if (reload) { try { await refreshQuestionsFromServer(); } catch {} }
       if (state.srvJobs.some((j) => j.figPend > 0)) autoCropAll();
+      Textos.garante(); if (srvParado()) acordaServidor();
       scheduleServerPoll();
     }
 
+    /** Minutos desde o último sinal de vida do servidor (0 = trabalhando ou só esperando a cota). */
+    function srvParado() { const l = state.srvJobs.filter((j) => SRV_ACTIVE.includes(j.status) && !j.espera); if (!l.length) return 0; const m = (Date.now() - Math.max(...l.map((j) => Date.parse(j.atualizadoEm) || 0))) / 60000; return m > 4 && m < 1e6 ? Math.floor(m) : 0; }
+    async function acordaServidor(manual) {
+      if (Fundo.acorda || (!manual && Date.now() - (Fundo.acordou || 0) < 180000)) return; Fundo.acorda = true; Fundo.acordou = Date.now(); renderServerImports();
+      try { const r = await callServer('apiImportAcorda', state.token); if (manual && !r.rodou) toast('O servidor já está trabalhando em um arquivo.', 'info'); } catch (e) { console.warn('Servidor:', e); if (manual) toast(e.message, 'err', 7000); } finally { Fundo.acorda = false; loadServerImports(); }
+    }
+    ACTIONS.srvAcorda = () => acordaServidor(true);
     function scheduleServerPoll() {
       clearTimeout(state.srvTimer);
       state.srvTimer = null;
@@ -2840,62 +3070,83 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
 
     async function refreshQuestionsFromServer() {
       const ws = await callServer('apiGetWorkspaceData', state.token);
-      state.questions = ws.questions || [];
+      state.questions = ws.questions || []; Fila.reaplica();
       if (ws.turmas) { state.turmas = ws.turmas; turmasMudou(); }
       renderBank(); renderExam(); updateBadges();
     }
 
-    function renderServerImports() {
-      const box = document.getElementById('serverImports');
-      if (!box) return;
-      const allJobs = state.srvJobs;
-      const nArch = allJobs.filter((j) => j.arquivado).length;
-      const visible = allJobs.filter((j) => state.srvShowArch || !j.arquivado);
-      const pgs = Math.max(1, Math.ceil(visible.length / PAGE_SIZE.srv));
-      state.srvPage = Math.min(Math.max(1, state.srvPage), pgs);
-      const jobs = visible.slice((state.srvPage - 1) * PAGE_SIZE.srv, state.srvPage * PAGE_SIZE.srv);
-      if (!allJobs.length) { box.style.display = 'none'; box.innerHTML = ''; return; }
-      box.style.display = '';
-      const lab = {
-        fila: ['Na fila do servidor', 'info'], lendo: ['Lendo no servidor', 'info'], concluido: ['Concluído', 'ok'],
-        erro: ['Erro', 'err'], cancelado: ['Cancelado', 'warn']
-      };
-      const totalPend = allJobs.reduce((a, j) => a + (j.figPend || 0), 0);
-      box.innerHTML = `
-        <div class="card-title-row" style="margin-bottom:10px">
-          <strong style="font-size:14px">Importações no servidor</strong>
-          <span class="tiny mut">Continuam sozinhas com o app fechado. Esta lista se atualiza enquanto houver leitura em andamento.</span>
-          ${nArch ? `<button type="button" class="btn btn-xs btn-soft" data-act="srvToggleArch">${state.srvShowArch ? 'Ocultar' : 'Mostrar'} arquivadas (${nArch})</button>` : ''}
-        </div>
-        ${totalPend ? `<div class="chip warn" style="margin-bottom:10px">${totalPend} figura(s) aguardando recorte — recorte automático ao abrir o app ou manual na aba <a href="#" data-act="switchTab" data-s0="recortes">Recortes</a>.</div>` : ''}
-        <div style="display:grid;gap:10px">${jobs.map((j) => {
-          const [t, c] = lab[j.status] || [j.status, ''];
-          const pct = j.total ? Math.round((j.feitos / j.total) * 100) : 0;
-          const active = SRV_ACTIVE.includes(j.status);
-          const rs = state.srvResolve && state.srvResolve.id === j.id ? state.srvResolve.msg : '';
-          const when = j.atualizadoEm ? new Date(j.atualizadoEm).toLocaleString('pt-BR') : '';
-          return `<div style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;display:grid;gap:6px">
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <strong style="font-size:13px;word-break:break-all">${esc(j.nome)}</strong>
-              <span class="chip ${c}">${esc(t)}</span>
-              <span class="tiny mut">${esc(j.meta.tipo)} · ${esc(j.meta.fonte)} ${esc(j.meta.ano)}</span>
-            </div>
-            <div style="height:6px;border-radius:4px;background:var(--line);overflow:hidden"><div style="height:100%;width:${pct}%;background:var(--accent, #1f6f78)"></div></div>
-            <div class="tiny mut">${j.feitos}/${j.total} páginas · ${j.questoes} questão(ões) · ${j.solucoes} solução(ões)${j.gabaritos ? ` · ${j.gabaritos} gabarito(s)` : ''}${j.figPend ? ` · ${j.figPend} figura(s) pendente(s)` : ''} · atualizado ${esc(when)}</div>
-            ${j.erro ? `<div class="tiny" style="color:var(--err, #b3261e)">${esc(j.erro)}</div>` : ''}
-            ${rs ? `<div class="tiny" style="color:var(--info, #1f6f78)">${esc(rs)}</div>` : ''}
-            <div style="display:flex;gap:6px;flex-wrap:wrap">
-              ${j.figPend ? `<button type="button" class="btn btn-xs btn-accent" ${state.srvResolve ? 'disabled' : ''} data-act="srvResolveFigures" data-s0="${j.id}">Recortar automático (${j.figPend})</button><button type="button" class="btn btn-xs btn-soft" data-act="switchTab" data-s0="recortes">Recortar à mão</button>` : ''}
-              ${active ? `<button type="button" class="btn btn-xs btn-danger" data-act="srvCancel" data-s0="${j.id}">Cancelar</button>` : ''}
-              ${(j.status === 'erro' || j.status === 'cancelado') ? `<button type="button" class="btn btn-xs btn-soft" data-act="srvRetry" data-s0="${j.id}">Retomar</button>` : ''}
-              ${!active ? (j.arquivado ? `<button type="button" class="btn btn-xs btn-soft" data-act="srvArchive" data-s0="${j.id}" data-j1="false">Voltar à lista</button>` : `<button type="button" class="btn btn-xs btn-soft" title="Tira da lista, mas guarda o PDF para recortar depois" data-act="srvArchive" data-s0="${j.id}" data-j1="true">Tirar da lista</button>`) + `<button type="button" class="btn btn-xs btn-soft" data-act="srvDelete" data-s0="${j.id}">Excluir</button>${j.temPdf ? `<button type="button" class="btn btn-xs btn-soft" title="Atualiza as questões que já existem com uma leitura nova" data-act="srvReread" data-s0="${j.id}">Ler de novo</button>` : ''}` : ''}
-            </div>
-            ${j.log ? `<details><summary class="tiny mut" style="cursor:pointer">Registro</summary><pre class="tiny mut" style="white-space:pre-wrap;margin:6px 0 0">${esc(j.log)}</pre></details>` : ''}
-          </div>`;
-        }).join('')}</div>
-        ${pagerHtml('srv', state.srvPage, visible.length)}`;
+    /* ---- Andamento: uma linha por arquivo; "Limpar lista" tira tudo o que já terminou ---- */
+    const impAtivo = (j) => SRV_ACTIVE.includes(j.status), impLocalAtivo = (j) => ['fila', 'enviando', 'render', 'lendo', 'await'].includes(j.status), impAberto = new Set();
+    /** O mesmo PDF aparece uma vez só: enquanto está na fila deste navegador, a linha do servidor não repete. */
+    const impVisiveis = () => state.srvJobs.filter((j) => !state.impJobs.some((l) => l.importId === j.id && (impLocalAtivo(l) || (!impAtivo(j) && !l.noServidor))));
+    async function impLimpa(ids) {
+      const loc = ids ? [] : state.impJobs.filter((j) => !impLocalAtivo(j)), srv = state.srvJobs.filter((j) => !impAtivo(j) && !j.arquivado && (ids ? ids.includes(j.id) : true)).map((j) => j.id), n = new Set([...srv, ...loc.map((j) => j.importId || j.id)]).size;
+      if (!n) { toast('Só há leituras em andamento. Para tirar uma delas, cancele antes.', 'info'); return; }
+      state.impJobs = state.impJobs.filter((j) => !loc.includes(j)); state.srvJobs.forEach((j) => { if (srv.includes(j.id)) j.arquivado = true; }); state.qPage = 1; state.srvPage = 1; renderQueue(); renderServerImports(); updateBadges();
+      avisoDesfaz(`${plural(n, 'arquivo saiu', 'arquivos saíram')} da lista. Questões, PDFs e recortes continuam guardados.`, async () => { state.impJobs = [...loc, ...state.impJobs]; state.srvJobs.forEach((j) => { if (srv.includes(j.id)) j.arquivado = false; }); renderQueue(); renderServerImports(); updateBadges(); if (srv.length) await callServer('apiImportArchiveVarios', state.token, srv, false); });
+      setTimeout(() => loc.forEach((j) => { if (state.impJobs.includes(j)) return; j.pages.forEach((p) => state.pageCache.delete(p.cacheKey)); releaseJob(j); }), 12000);
+      if (srv.length) try { await callServer('apiImportArchiveVarios', state.token, srv, true); } catch (e) { toast(`A lista não foi limpa no servidor: ${e.message}`, 'err', 6000); loadServerImports(); }
     }
+    /** Aviso com botão Desfazer. */
+    function avisoDesfaz(txt, fn) { toast(txt, 'ok', 9000); const t = [...document.querySelectorAll('#toastStack .toast')].pop(); if (!t || t.querySelector('button')) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'toast-b'; b.textContent = 'Desfazer'; b.onclick = () => { t.remove(); Promise.resolve(fn()).catch((e) => toast(e.message, 'err')); }; t.appendChild(b); }
+    ACTIONS.impTira = (id) => impLimpa([id]);
+    ACTIONS.impAbre = (id) => { if (impAberto.has(id)) impAberto.delete(id); else impAberto.add(id); renderServerImports(); };
+    function renderServerImports() {
+      const box = document.getElementById('serverImports'); if (!box) return;
+      const all = impVisiveis().sort((a, b) => impAtivo(b) - impAtivo(a)), arq = all.filter((j) => j.arquivado).length, vis = all.filter((j) => state.srvShowArch || !j.arquivado), limpar = [...all.filter((j) => !impAtivo(j) && !j.arquivado), ...state.impJobs.filter((j) => !impLocalAtivo(j))].length, lendo = all.filter(impAtivo).length + state.impJobs.filter(impLocalAtivo).length;
+      const bt = document.getElementById('btnClearDoneJobs'); bt.style.display = limpar ? '' : 'none'; bt.textContent = `Limpar lista (${limpar})`;
+      document.getElementById('impSub').textContent = Fundo.off ? `Sem internet. Este é o estado das ${new Date(Fundo.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}; o servidor continua trabalhando.` : lendo ? `${plural(lendo, 'arquivo em leitura', 'arquivos em leitura')}. Os que estão no servidor continuam com o app fechado.` : limpar ? '' : 'Nenhum arquivo em leitura.';
+      if (!vis.length && !arq) { box.style.display = 'none'; box.innerHTML = ''; return; }
+      box.style.display = ''; const par = srvParado(), pgs = Math.max(1, Math.ceil(vis.length / 8)); state.srvPage = Math.min(Math.max(1, state.srvPage), pgs);
+      const lab = { fila: ['Na fila', 'info'], lendo: ['Lendo', 'info'], concluido: ['Pronto', 'ok'], erro: ['Erro', 'err'], cancelado: ['Cancelado', 'warn'] };
+      const pul = all.filter((j) => !impAtivo(j) && j.temPdf && j.puladas?.length), nPul = pul.reduce((a, j) => a + j.puladas.length, 0);
+      box.innerHTML = `${vis.some(impAtivo) ? `<p class="small mut" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:0 0 10px"><b style="color:var(--ink)">No servidor</b>${Fundo.acorda ? 'Chamando o servidor…' : par ? `Sem sinal há ${par} min. O app já tenta de novo sozinho.` : vis.some((j) => j.status === 'lendo' && !j.espera) ? 'Lendo. Pode fechar o app.' : vis.some((j) => j.status === 'fila') ? 'O Google começa em 1 ou 2 minutos. Pode fechar o app.' : 'Esperando a IA. Pode fechar o app.'}${!Fundo.acorda && vis.some((j) => j.status === 'fila') ? '<button type="button" class="btn btn-xs" data-act="srvAcorda">Começar agora</button>' : ''}</p>` : ''}${nPul ? `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px 16px;flex-wrap:wrap;margin-bottom:12px"><span><b>${plural(nPul, 'página ficou', 'páginas ficaram')} sem ler</b> em ${plural(pul.length, 'arquivo', 'arquivos')}, por falta de resposta da IA.</span><button type="button" class="btn btn-sm btn-accent" data-act="lerPuladas">Ler todas</button></div>` : ''}${vis.length ? `<div class="an-l">${vis.slice((state.srvPage - 1) * 8, state.srvPage * 8).map((j) => {
+        const [t, c] = lab[j.status] || [j.status, ''], at = impAtivo(j), ab = impAberto.has(j.id), rs = state.srvResolve?.id === j.id ? state.srvResolve.msg : '', pct = j.total ? Math.round(j.feitos / j.total * 100) : 0;
+        const res = at ? `${j.feitos} de ${j.total} páginas` : [j.questoes && plural(j.questoes, 'questão', 'questões'), j.solucoes && plural(j.solucoes, 'solução', 'soluções'), j.gabaritos && plural(j.gabaritos, 'gabarito', 'gabaritos'), j.figPend && plural(j.figPend, 'figura por recortar', 'figuras por recortar')].filter(Boolean).join(', ');
+        return `<article class="an ${j.arquivado ? 'arq' : ''}"><button type="button" class="an-n" aria-expanded="${ab}" data-act="impAbre" data-s0="${j.id}"><b>${esc(j.nome)}</b><span>${esc([`${j.meta.fonte} ${j.meta.ano}`.trim(), res].filter(Boolean).join(' · '))}</span></button><span class="chip ${j.espera ? 'warn' : c}">${j.espera ? 'Esperando' : t}</span>
+          ${at ? `<button type="button" class="btn btn-xs btn-danger" data-act="srvCancel" data-s0="${j.id}">Cancelar</button>` : j.arquivado ? `<button type="button" class="btn btn-xs btn-soft" data-act="srvArchive" data-s0="${j.id}" data-j1="false">Voltar</button>` : `<button type="button" class="an-x" aria-label="Tirar ${esc(j.nome)} da lista" title="Tirar da lista" data-act="impTira" data-s0="${j.id}">${ICONS.close}</button>`}
+          ${j.espera ? `<p class="an-e info">${j.motivo === 'cota' ? 'A cota grátis da IA acabou por agora' : 'A IA está fora do ar'}. Nenhuma página é pulada: tenta de novo às ${new Date(j.espera).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}. <button type="button" class="btn btn-xs" data-act="srvRetry" data-s0="${j.id}">Tentar agora</button></p>` : ''}${!at && j.puladas?.length ? `<p class="an-e">${j.puladas.length === 1 ? 'Falta ler a página' : 'Faltam ler as páginas'} ${j.puladas.slice(0, 12).join(', ')}${j.puladas.length > 12 ? '…' : ''}. <button type="button" class="btn btn-xs" data-act="lerPuladas" data-s0="${j.id}">Ler agora</button></p>` : ''}
+          ${at ? `<div class="bar an-b"><i style="width:${pct}%"></i></div>` : ''}${j.erro && j.status === 'erro' ? `<p class="an-e">${esc(j.erro)} <button type="button" class="btn btn-xs" data-act="srvRetry" data-s0="${j.id}">Retomar</button></p>` : ''}${rs ? `<p class="an-e info">${esc(rs)}</p>` : ''}
+          ${ab ? `<div class="an-d">${j.figPend ? `<button type="button" class="btn btn-xs btn-accent" ${state.srvResolve ? 'disabled' : ''} data-act="srvResolveFigures" data-s0="${j.id}">Recortar sozinho (${j.figPend})</button><button type="button" class="btn btn-xs" data-act="recTipo" data-s0="q">Recortar à mão</button>` : ''}${j.status === 'cancelado' ? `<button type="button" class="btn btn-xs" data-act="srvRetry" data-s0="${j.id}">Retomar</button>` : ''}${!at && j.temPdf ? `<button type="button" class="btn btn-xs" data-act="srvReread" data-s0="${j.id}">Ler de novo</button>` : ''}${!at ? `<button type="button" class="btn btn-xs btn-danger" data-act="srvDelete" data-s0="${j.id}">Excluir o PDF do Drive</button>` : ''}<span class="tiny mut">${esc(j.meta.tipo || '')}${j.atualizadoEm ? ` · ${new Date(j.atualizadoEm).toLocaleString('pt-BR')}` : ''}</span>${j.log ? `<pre class="tiny mut">${esc(j.log)}</pre>` : ''}</div>` : ''}</article>`;
+      }).join('')}</div>` : ''}${arq ? `<button type="button" class="btn btn-xs btn-soft" style="margin-top:${vis.length ? 10 : 0}px" data-act="srvToggleArch">${state.srvShowArch ? 'Esconder os arquivos' : 'Ver todos os arquivos já'} lidos (${arq})</button>` : ''}${pgs > 1 ? `<div class="conf-p" style="margin-top:12px"><button type="button" class="btn btn-sm" data-act="impPag" data-j0="-1" ${state.srvPage < 2 ? 'disabled' : ''}>Anterior</button><span class="small">Página ${state.srvPage} de ${pgs}</span><button type="button" class="btn btn-sm" data-act="impPag" data-j0="1" ${state.srvPage >= pgs ? 'disabled' : ''}>Próxima</button></div>` : ''}`;
+    }
+    ACTIONS.impPag = (d) => { state.srvPage += d; renderServerImports(); };
+    /* ---- Segundo plano: o que está sendo lido agora, o que terminou com o app fechado e o que parou ---- */
+    const Fundo = { off: false, em: 0, fora: [], ritmo: new Map(), semeou: false };
+    const fundoK = (p) => `${p}:${state.user?.email}`;
+    /** Mostra na hora o último estado conhecido, antes de o servidor responder (ou sem internet). */
+    async function fundoSemeia() { if (Fundo.semeou) return; Fundo.semeou = true; const c = await WsCache.ler(fundoK('srv')); if (c?.jobs && !state.srvJobs.length) { state.srvJobs = c.jobs; Fundo.em = c.em; } Fundo.fora = (await WsCache.ler(fundoK('fora'))) || []; }
+    function fundoGuarda(antes) {
+      Fundo.off = false; Fundo.em = Date.now(); WsCache.gravar(fundoK('srv'), { em: Fundo.em, jobs: state.srvJobs.map(({ log, ...j }) => j) });
+      const nov = state.srvJobs.filter((j) => SRV_ACTIVE.includes(antes.get(j.id)) && !SRV_ACTIVE.includes(j.status)); if (nov.length) { Fundo.fora = [...nov.map((j) => ({ id: j.id, nome: j.nome, status: j.status, q: j.questoes, s: j.solucoes, f: j.figPend, erro: j.erro, em: j.atualizadoEm })), ...Fundo.fora.filter((x) => !nov.some((j) => j.id === x.id))].slice(0, 12); WsCache.gravar(fundoK('fora'), Fundo.fora); }
+      state.srvJobs.filter(impAtivo).forEach((j) => { if (!Fundo.ritmo.has(j.id)) Fundo.ritmo.set(j.id, { t: Date.now(), n: j.feitos }); }); fundoPinta();
+    }
+    function fundoFalta(l) { let ms = 0; for (const j of l) { const r = Fundo.ritmo.get(j.id); if (!r || j.feitos - r.n < 2) return ''; ms += (Date.now() - r.t) / (j.feitos - r.n) * (j.total - j.feitos); } const m = Math.max(1, Math.round(ms / 60000)); return `, faltam cerca de ${m} min`; }
+    function fundoPinta() {
+      const el = document.getElementById('impPill'); if (!el || !state.user) return; const srv = state.srvJobs.filter(impAtivo), loc = state.impJobs.filter((j) => ['enviando', 'render', 'lendo', 'fila'].includes(j.status)), n = srv.length + loc.length;
+      if (!n) { el.classList.remove('on'); el.innerHTML = ''; } else { const T = [...srv, ...loc].reduce((a, j) => a + (j.total || 0), 0), F = [...srv, ...loc].reduce((a, j) => a + (j.feitos || 0), 0), p = T ? Math.round(F / T * 100) : 0; el.classList.add('on'); el.title = [...srv.map((j) => `${j.nome}: no servidor, ${j.feitos} de ${j.total} páginas`), ...loc.map((j) => `${j.nome}: neste navegador${j.total ? `, ${j.feitos} de ${j.total}` : ''}`)].join('\n'); el.innerHTML = `<i style="--p:${p}"></i><span>${Fundo.off ? `Sem internet. Às ${new Date(Fundo.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}: ` : ''}${plural(n, 'arquivo importando', 'arquivos importando')}${T ? `, ${F} de ${T} páginas` : ''}${Fundo.off ? '' : srv.length && srv.every((j) => j.espera) && !loc.length ? ', esperando a IA' : fundoFalta(srv)}</span>`; }
+      const h = document.getElementById('foraBox'); if (h) { h.style.display = Fundo.fora.length ? '' : 'none'; h.innerHTML = Fundo.fora.length ? `<div class="home-h"><h2>Importações que terminaram</h2><button type="button" class="btn btn-sm" data-act="foraOk">Já vi</button></div><ul class="fora">${Fundo.fora.map((x) => `<li class="${x.status === 'erro' ? 'err' : ''}"><b>${esc(x.nome)}</b><span>${x.status === 'erro' ? `Parou com erro: ${esc(x.erro || '')}` : x.status === 'cancelado' ? 'Cancelada' : [x.q && plural(x.q, 'questão', 'questões'), x.s && plural(x.s, 'solução', 'soluções'), x.f && plural(x.f, 'figura por recortar', 'figuras por recortar')].filter(Boolean).join(', ') || 'Pronta'}${x.em ? ` · ${new Date(x.em).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''}</span></li>`).join('')}</ul>` : ''; }
+    }
+    ACTIONS.foraOk = () => { Fundo.fora = []; WsCache.gravar(fundoK('fora'), []); fundoPinta(); };
+    ACTIONS.impVer = () => { switchTab('importar'); document.getElementById('impSub').closest('.import-step-label').scrollIntoView({ block: 'start', behavior: 'smooth' }); };
+    window.addEventListener('online', () => { if (state.loaded) { loadServerImports(); Fila.roda(); } }); window.addEventListener('offline', () => { Fundo.off = true; fundoPinta(); renderServerImports(); });
 
+    /** Arquivos que dependem deste navegador: ficam guardados até terminar, para continuar se o app fechar no meio. */
+    const Retoma = {
+      l: [], tm: 0, aba: uid(), k: () => fundoK('imps'),
+      grava() { const vivo = Date.now(); WsCache.gravar(this.k(), this.l.map((x) => ({ ...x, vivo, aba: this.aba }))); },
+      async poe(j) { const { id, nome, size, kind, meta } = j; if (size > 60 * 1048576) return; this.l.push({ id, nome, size, kind, meta }); await WsCache.gravar(`impf:${id}`, j.file); this.grava(); clearInterval(this.tm); this.tm = setInterval(() => { this.limpa(); if (this.l.length) this.grava(); }, 5000); },
+      /** Terminou, falhou de vez ou foi cancelado: esquece a cópia. */
+      limpa() { const fim = this.l.filter((x) => { const j = state.impJobs.find((z) => z.id === x.id); return !j || ['done', 'cancelado'].includes(j.status) || j.cancelado; }); if (!fim.length) return; this.l = this.l.filter((x) => !fim.includes(x)); fim.forEach((x) => WsCache.op('readwrite', (s) => s.delete(`impf:${x.id}`)).catch(() => {})); this.grava(); if (!this.l.length) clearInterval(this.tm); },
+      async volta() {
+        const l = (await WsCache.ler(this.k())) || []; if (!l.length || this.l.length) return; if (l.some((x) => Date.now() - x.vivo < 15000)) { if (!this.esperou) { this.esperou = 1; setTimeout(() => this.volta(), 17000); } return; } // outra aba ainda está lendo
+        const vai = []; for (const x of l) { const f = await WsCache.ler(`impf:${x.id}`); if (f) vai.push({ ...x, file: f }); } if (!vai.length) { WsCache.gravar(this.k(), []); return; }
+        for (const x of vai) { state.impJobs.unshift({ id: x.id, file: x.file instanceof File ? x.file : new File([x.file], x.nome, { type: x.kind === 'pdf' ? 'application/pdf' : x.file.type }), kind: x.kind, nome: x.nome, size: x.size, meta: { ...x.meta, skipDup: true }, status: 'fila', feitos: 0, total: 0, questoes: 0, skipped: 0, fontWarnings: 0, erroMsg: '', cancelado: false, showThumbs: true, elapsedSec: null, pages: [], ident: null }); this.l.push({ id: x.id, nome: x.nome, size: x.size, kind: x.kind, meta: x.meta }); }
+        this.grava(); this.tm = setInterval(() => { this.limpa(); if (this.l.length) this.grava(); }, 5000); toast(`${plural(vai.length, 'arquivo parou', 'arquivos pararam')} quando o app fechou: continuando agora. O que já tinha sido salvo não se repete.`, 'info', 8000); renderQueue(); updateBadges(); processQueue();
+      }
+    };
+
+    ACTIONS.lerPuladas = async (id) => { try { const r = await callServer('apiImportPuladas', state.token, id ? [id] : null); toast(r.paginas ? `${plural(r.paginas, 'página voltou', 'páginas voltaram')} para a fila. Pode fechar o app.` : 'Nenhuma página para ler de novo.', 'ok', 7000); await loadServerImports(); } catch (e) { toast(e.message, 'err', 7000); } };
     window.srvCancel = async (id) => {
       try { await callServer('apiImportCancel', state.token, id); toast('Importação cancelada.', 'info'); await loadServerImports(); } catch (e) { toast(e.message, 'err'); }
     };
@@ -2909,7 +3160,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       try { await callServer('apiImportDelete', state.token, id, true); await loadServerImports(); loadRecortes(); } catch (e) { toast(e.message, 'err'); }
     };
     window.srvArchive = async (id, flag) => {
-      try { await callServer('apiImportArchive', state.token, id, flag); toast(flag ? 'Tirada da lista. O PDF continua guardado para recortar depois (aba Recortes).' : 'Importação de volta na lista.', 'ok', 5000); await loadServerImports(); } catch (e) { toast(e.message, 'err'); }
+      try { await callServer('apiImportArchive', state.token, id, flag); toast(flag ? 'Tirada da lista. O PDF continua guardado para recortar depois (em Importar).' : 'Importação de volta na lista.', 'ok', 5000); await loadServerImports(); } catch (e) { toast(e.message, 'err'); }
     };
     window.srvToggleArch = () => { state.srvShowArch = !state.srvShowArch; state.srvPage = 1; renderServerImports(); };
 
@@ -3001,7 +3252,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     ===================================================================== */
     state.rec = { list: [], page: 1, filter: 'todos', docs: new Map(), local: new Map(), msg: '', loaded: false };
     state.qPage = 1; state.srvPage = 1; state.srvShowArch = false; state.autoTried = new Set(); state.autoBusy = false;
-    const PAGE_SIZE = { srv: 5, q: 6, rec: 8, bank: 15, ag: 20 };
+    const PAGE_SIZE = { srv: 5, q: 6, rec: 8, bank: 30, ag: 20 };
     state.bankPage = 1;
     const getAutoCrop = () => { try { return localStorage.getItem('cs_autocrop') !== '0'; } catch { return true; } };
 
@@ -3024,12 +3275,11 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       else { state.rec.page = n; renderRecortes(); }
     };
 
+    const recTem = (r, p) => { const q = state.questions.find((x) => x.id === r.id); return q ? { pend: (q.figPendentes?.lista || []).filter((f) => naParte(f, p)).length, auto: qFigs(q).filter((f) => f.auto && naParte(f, p)).length } : { pend: 0, auto: 0 }; };
     function updateRecBadge() {
-      const el = document.getElementById('badgeRec'); if (!el) return;
-      const n = state.rec.list.length;
-      el.textContent = n; el.style.display = n ? '' : 'none';
-      el.className = state.rec.list.some((r) => r.pend > 0) ? 'tab-badge pulse' : 'tab-badge';
+      [['badgeRec', 'q'], ['badgeRecSol', 'sol']].forEach(([id, p]) => { const el = document.getElementById(id); if (!el) return; const n = state.rec.list.filter((r) => { const t = recTem(r, p); return t.pend || t.auto; }).length; el.textContent = n; el.style.display = n ? '' : 'none'; el.className = 'tab-badge'; });
     }
+    ACTIONS.recTipo = (t) => { if (state.rec.tipo !== t) { state.rec.tipo = t; state.rec.page = 1; if (state.rec.filter !== 'banco') state.rec.filter = 'todos'; } switchTab('recortes'); renderRecortes(); };
 
     async function loadRecortes() {
       if (!state.user || !canEdit()) return;
@@ -3040,13 +3290,8 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     window.recFilter = (k) => { state.rec.filter = k; state.rec.page = 1; renderRecortes(); };
     window.recToggleAuto = (on) => { try { localStorage.setItem('cs_autocrop', on ? '1' : '0'); } catch {} if (on) autoCropAll(); };
     window.recAutoNow = () => { state.autoTried.clear(); autoCropAll(true); };
-    window.recReview = async (id) => {
-      try { const q = await callServer('apiMarkFiguresReviewed', state.token, id); mergeQuestion(q); await loadRecortes(); } catch (e) { toast(e.message, 'err'); }
-    };
-    window.recDismiss = async (id) => {
-      if (!await askConfirm({ title: 'Dispensar figuras pendentes', message: 'A questão fica sem as figuras que o servidor tinha localizado. Pode recortá-las à mão depois pelo editor.', confirmLabel: 'Dispensar', danger: true })) return;
-      try { const q = await callServer('apiDismissPendingFigures', state.token, id); mergeQuestion(q); await loadRecortes(); loadServerImports(); } catch (e) { toast(e.message, 'err'); }
-    };
+    window.recReview = async (id) => { const q = state.questions.find((x) => x.id === id); if (!q) return; Fila.figs(id, qFigs(q), {}, recP()); state.rec.sujo = true; renderRecortes(); updateRecBadge(); };
+    window.recDismiss = async (id) => { const q = state.questions.find((x) => x.id === id); if (!q) return; Fila.figs(id, qFigs(q), {}, recP()); state.rec.sujo = true; renderRecortes(); updateRecBadge(); };
     function mergeQuestion(saved, quiet) {
       if (!saved) return;
       const idx = state.questions.findIndex((x) => x.id === saved.id);
@@ -3104,7 +3349,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     }
 
     function renderQueue() {
-      const box = document.getElementById('impQueue');
+      const box = document.getElementById('impQueue'); setTimeout(() => { renderServerImports(); fundoPinta(); });
       if (!state.impJobs.length) { box.innerHTML = ''; return; }
       const labels = {
         fila: { t: 'Na fila', c: '' }, enviando: { t: 'Enviando ao servidor…', c: 'info' }, render: { t: 'Renderizando…', c: 'info' },
@@ -3117,7 +3362,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       box.innerHTML = qSlice.map((j) => {
         const pct = j.total ? Math.round((j.feitos / j.total) * 100) : (j.status === 'done' ? 100 : 0);
         const cls = j.status === 'done' ? 'done' : j.status === 'err' ? 'err' : j.status === 'await' ? 'await' : (j.status === 'render' || j.status === 'lendo' || j.status === 'enviando') ? 'work' : '';
-        const lb = labels[j.status] || { t: j.status, c: '' };
+        const lb = j.status === 'done' && j.noServidor ? { t: 'Enviado ao servidor', c: 'info' } : labels[j.status] || { t: j.status, c: '' };
         const selCount = j.pages.filter((p) => p.selected).length;
         return `
           <article class="job-card ${cls}">
@@ -3127,9 +3372,9 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
                 <div class="tiny mut">${formatBytes(j.size)} · ${esc(j.meta.tipo)} · ${esc(j.meta.fonte)} ${esc(j.meta.ano)} · Fase ${esc(j.meta.fase)} · Nível ${esc(j.meta.nivel)}</div>
               </div>
               <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-                ${j.ident ? `<span class="chip accent" title="Identificado por: ${esc(j.ident.via)}">${ICONS.spark} Identificado</span>` : ''}
+                ${['done', 'err', 'cancelado', 'await'].includes(j.status) ? `<label class="tiny mut" style="display:flex;align-items:center;gap:6px">Este arquivo é<select class="select" style="height:32px;width:auto;padding-block:0;font-size:13px" data-change="jobTipo" data-s0="${j.id}" data-s1="@value">${[['prova', 'Prova'], ['solucoes', 'Soluções'], ['gabarito', 'Gabarito'], ['banco', 'Banco de questões'], ['lista', 'Lista']].map(([v, t]) => `<option value="${v}" ${j.meta.tipo === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}${j.ident ? `<span class="chip accent" title="Identificado por: ${esc(j.ident.via)}">${ICONS.spark} Identificado</span>` : ''}
                 ${j.fontWarnings ? `<span class="chip warn">${j.fontWarnings} alerta fonte</span>` : ''}
-                <span class="chip ${lb.c}">${lb.t}${j.total ? ` · ${j.feitos}/${j.total}` : ''}</span>
+                <span class="chip ${lb.c}">${lb.t}${j.noServidor && j.status === 'done' ? ` · ${plural(j.noServidor, 'página', 'páginas')}` : j.total ? ` · ${j.feitos}/${j.total}` : ''}</span>
               </div>
             </div>
             <div class="bar"><i style="width:${pct}%"></i></div>
@@ -3145,7 +3390,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
             </div>
             ${j.showThumbs && j.pages.length ? `<div class="thumbs-grid">${j.pages.map((p) => {
               const tc = p.status === 'reading' ? 'active-page' : p.status === 'done' ? 'done-page' : p.status === 'err' ? 'err-page' : (!p.selected ? 'skipped' : '');
-              const flag = p.status === 'done' ? (p.qCount || p.solCount ? `<span class="thumb-flag ok">${p.qCount} q.${p.solCount ? ` · ${p.solCount} sol.` : ''}</span>` : '<span class="thumb-flag">Sem questões</span>') : p.status === 'err' ? `<span class="thumb-flag err">Erro</span>` : p.status === 'reading' ? `<span class="thumb-flag">Lendo…</span>` : p.isCover ? `<span class="thumb-flag">Capa</span>` : p.blank ? `<span class="thumb-flag">Branca</span>` : p.fontWarning ? `<span class="thumb-flag warn">▯ txt</span>` : '';
+              const flag = p.noServidor ? `<span class="thumb-flag ${p.qCount ? 'ok' : ''}">${p.qCount ? `${p.qCount} q. · ` : ''}no servidor</span>` : p.nota === 'Capa' ? '<span class="thumb-flag">Capa</span>' : p.status === 'done' ? (p.qCount || p.solCount ? `<span class="thumb-flag ok">${p.qCount} q.${p.solCount ? ` · ${p.solCount} sol.` : ''}</span>` : '<span class="thumb-flag">Sem questões</span>') : p.status === 'err' ? `<span class="thumb-flag err">Erro</span>` : p.status === 'reading' ? `<span class="thumb-flag">Lendo…</span>` : p.isCover ? `<span class="thumb-flag">Capa</span>` : p.blank ? `<span class="thumb-flag">Branca</span>` : p.fontWarning ? `<span class="thumb-flag warn">▯ txt</span>` : '';
               return `<div class="thumb-item ${tc}"><div class="thumb-img-wrap" data-act="openPageInspector" data-s0="${j.id}" data-j1="${p.pageNum}" title="Clique para ampliar ou recortar"><img src="${p.thumbUrl}" alt="Pág ${p.pageNum}" />${flag}</div><div class="thumb-foot"><label class="check-row" style="gap:5px;font-size:11px"><input type="checkbox" ${p.selected ? 'checked' : ''} data-change="toggleJobPage" data-s0="${j.id}" data-j1="${p.pageNum}" data-j2="@checked" /> Pág. ${p.pageNum}</label><button type="button" class="btn btn-xs btn-soft" style="padding:3px 5px" title="Recortar figura" data-act="openPageInspector" data-s0="${j.id}" data-j1="${p.pageNum}">${ICONS.crop}</button></div></div>`;
             }).join('')}</div>` : ''}
           </article>`;
@@ -3194,9 +3439,10 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     const St = { on: false, mode: 'question', q: null, doc: null, page: null, n: 1, total: 1, rot: 0, zoom: 1, figs: [], sel: null, slot: 'enunciado|', slotFixo: false, tool: '', hist: [], ver: 0, salvo: 0, timer: null, saving: null, erro: '', drag: null, pages: new Map(), area: null, token: 0 };
     const stEl = (id) => document.getElementById(id);
     const slotKey = (f) => `${f.papel}|${f.ref || ''}`;
-    const slotName = (k) => { const [papel, ref] = k.split('|'); return papel === 'alternativa' ? `Alternativa ${ref}` : papel === 'item' ? `Item ${ref})` : papel === 'solucao' ? 'Solução' : 'Enunciado'; };
+    const slotName = (k) => { const [papel, ref] = k.split('|'); return papel === 'alternativa' ? `Alternativa ${ref}` : papel === 'item' ? `Item ${ref})` : papel === 'solucao' ? (ref ? `Solução, item ${ref})` : 'Solução') : 'Enunciado'; };
     const stSel = () => St.figs.find((f) => f.key === St.sel) || null;
-    const stHere = (f) => f.pagina === St.n && f.caixa;
+    const stMinha = (f) => St.mode !== 'question' || naParte(f, St.parte);
+    const stHere = (f) => f.pagina === St.n && f.caixa && stMinha(f);
 
     /* ---------- abrir ---------- */
     async function stPage(doc, n) {
@@ -3204,7 +3450,19 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       if (!St.pages.has(k)) { St.pages.set(k, renderRecPage(doc, n).catch((e) => { St.pages.delete(k); throw e; })); while (St.pages.size > 6) St.pages.delete(St.pages.keys().next().value); }
       return St.pages.get(k);
     }
-    async function resolveSource(q) {
+    /** PDF de onde saiu a solução: o da própria figura, o que foi enviado como soluções desta prova ou o da questão. */
+    function solFonte(q) {
+      const figs = solFigs(q), f = figs.find((x) => x.imp); if (f) return f.imp;
+      const tira = figs.some((x) => x.pos === 'tira'), ids = [q, ...(q.tambem || [])], j = (state.srvJobs || []).find((x) => x.temPdf && x.meta?.tipo === 'solucoes' && ids.some((t) => String(t.ano) === x.meta.ano && String(t.fonte).toLowerCase() === x.meta.fonte.toLowerCase() && String(t.fase) === x.meta.fase && (String(t.nivel) === x.meta.nivel || !/^\d/.test(x.meta.nivel))));
+      if (j && (tira || !(q.figPendentes?.lista || []).some((x) => x.papel === 'solucao'))) return j.id;
+      return tira ? '' : q.importId || '';
+    }
+    async function resolveSource(q, parte) {
+      if (parte === 'sol') {
+        const l = state.rec.local.get(`sol:${q.id}`), id = solFonte(q); if (l) return l;
+        if (id && id !== q.importId) { try { const d = await getSrvDoc(id, 'Soluções'); d.imp = id; return d; } catch (e) { console.warn('PDF das soluções:', e); return null; } }
+        if (!id) return null;
+      }
       const j = q._jobId && state.impJobs.find((x) => x.id === q._jobId);
       if (j && j.kind === 'pdf') {
         const key = `job_${j.id}`; let d = state.rec.docs.get(key);
@@ -3217,17 +3475,18 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     }
 
     /** Página original da questão. fileId: já abre com essa figura selecionada. */
-    window.openRecortador = async (qid, pageNum, fileId) => {
+    window.openRecortador = async (qid, pageNum, fileId, parte) => {
       const q = state.questions.find((x) => x.id === qid);
       if (!q) { toast('Questão não encontrada. Atualize o banco.', 'warn'); return; }
+      const fg = fileId && qFigs(q).find((f) => f.fileId === Fila.id(fileId)); parte = parte || (fg ? (fg.papel === 'solucao' ? 'sol' : 'q') : St.on && St.mode === 'question' ? St.parte : document.getElementById('view-recortes').classList.contains('active') ? recP() : 'q'); if (fg) fileId = fg.fileId;
       if (!St.on) state.rec.nav = document.getElementById('view-recortes').classList.contains('active') ? recVisible().map((r) => r.id) : getFilteredQuestions().map((x) => x.id);
       const j = q._jobId && state.impJobs.find((x) => x.id === q._jobId);
-      if (j && j.kind === 'image') { await window.openPageInspector(j.id, 1, qid); return; }
+      if (j && j.kind === 'image' && parte === 'q') { await window.openPageInspector(j.id, 1, qid); return; }
       stBusy(true);
       let src = null;
-      try { src = await resolveSource(q); } catch (e) { stBusy(false); toast(`Não foi possível abrir o PDF: ${e.message}`, 'err'); return; }
-      if (!src) { stBusy(false); window.recPickLocal(qid, fileId); return; }
-      await stOpen({ mode: 'question', q, doc: src, pageNum, fileId });
+      try { src = await resolveSource(q, parte); } catch (e) { stBusy(false); toast(`Não foi possível abrir o PDF: ${e.message}`, 'err'); return; }
+      if (!src) { stBusy(false); window.recPickLocal(qid, fileId, parte); return; }
+      await stOpen({ mode: 'question', q, doc: src, pageNum, fileId, parte });
     };
     window.openQuestionRecrop = (id) => window.openRecortador(id);
 
@@ -3240,7 +3499,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       await stOpen({ mode: m, q: targetQuestionId ? state.questions.find((x) => x.id === targetQuestionId) : null, doc: j, pageNum, solta: true });
     };
 
-    window.recPickLocal = (qid, fileId) => {
+    window.recPickLocal = (qid, fileId, parte = St.on ? St.parte : 'q') => {
       const q = state.questions.find((x) => x.id === qid);
       const inp = document.getElementById('recFile'); inp.value = '';
       inp.onchange = async () => {
@@ -3248,30 +3507,31 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
         try {
           const buf = await file.arrayBuffer();
           const d = { id: `loc_${uid()}`, kind: 'pdf', nome: file.name, meta: {}, buf, _pdf: await PdfEngine.openDocument(buf) };
-          state.rec.local.clear(); state.rec.local.set(q.originFile || qid, d);
-          await stOpen({ mode: 'question', q, doc: d, fileId });
+          state.rec.local.clear(); state.rec.local.set(parte === 'sol' ? `sol:${qid}` : q.originFile || qid, d);
+          await stOpen({ mode: 'question', q, doc: d, fileId, parte });
           // guarda no Drive e liga às outras questões do mesmo arquivo: da próxima vez abre direto
           if (file.size <= SRV_MAX_BYTES) {
-            const imp = await callServer('apiStoreSourcePdf', state.token, { nome: file.name, base64: bufferToBase64(buf), meta: { fonte: q.fonte, ano: q.ano, fase: q.fase, nivel: q.nivel } });
+            const imp = await callServer('apiStoreSourcePdf', state.token, { nome: file.name, base64: bufferToBase64(buf), meta: { tipo: parte === 'sol' ? 'solucoes' : 'prova', fonte: q.fonte, ano: q.ano, fase: q.fase, nivel: q.nivel } });
+            if (parte === 'sol') { d.imp = imp; let n = 0; if (St.on && St.q?.id === qid) St.figs.forEach((f) => { if (f.papel === 'solucao' && f.local === d.id && !f.imp) { f.imp = imp; n++; } }); if (n) stChanged(); loadServerImports(); toast('PDF das soluções guardado no Drive. Da próxima vez ele abre direto.', 'ok', 6000); return; }
             const ids = await callServer('apiLinkSource', state.token, q.originFile || '', imp, qid);
             ids.forEach((i) => { const x = state.questions.find((k) => k.id === i); if (x) x.importId = imp; });
             if (ids.length) toast(`PDF guardado no Drive e ligado a ${ids.length} questão(ões). Da próxima vez a página abre direto.`, 'ok', 6000);
           }
         } catch (e) { toast(`Não foi possível abrir o PDF: ${e.message}`, 'err'); }
       };
-      toast(`Escolha o PDF de origem${q?.originFile ? ` (${q.originFile})` : ''}. Ele fica guardado para as próximas vezes.`, 'info', 6000);
+      toast(parte === 'sol' ? `Escolha o PDF com as soluções da prova ${q?.fonte || ''} ${q?.ano || ''}. Ele fica guardado para as próximas vezes.` : `Escolha o PDF de origem${q?.originFile ? ` (${q.originFile})` : ''}. Ele fica guardado para as próximas vezes.`, 'info', 6000);
       inp.click();
     };
 
     function stBusy(on) { const b = stEl('stBusy'); if (b) b.classList.toggle('on', on); }
 
-    async function stOpen({ mode, q, doc, pageNum, fileId, solta }) {
+    async function stOpen({ mode, q, doc, pageNum, fileId, solta, parte = 'q' }) {
       const tk = ++St.token;
       const figs = q ? qFigs(q).map((f) => ({ ...f, key: uid(), caixa: f.caixa || null, apagar: [] })) : [];
-      const pend = q?.figPendentes?.lista || [], fig = fileId ? figs.find((f) => f.fileId === fileId) : null;
+      const minha = (f) => mode !== 'question' || naParte(f, parte), pend = (q?.figPendentes?.lista || []).filter(minha), fig = fileId ? figs.find((f) => f.fileId === fileId) : null;
       const total = doc._pdf ? doc._pdf.numPages : 1;
-      const n = solta ? pageNum : Math.min(Math.max(1, Number(fig?.pagina || pageNum || pend[0]?.pagina || q?.originPage || figs.find((f) => f.pagina)?.pagina) || 1), total);
-      Object.assign(St, { on: true, mode, q, doc, solta: Boolean(solta), total: solta ? 1 : total, rot: fig?.rot || 0, figs, sel: fig ? fig.key : null, slot: 'enunciado|', slotFixo: false, tool: '', hist: [], ver: 0, salvo: 0, erro: '', pend });
+      const n = solta ? pageNum : Math.min(Math.max(1, Number(fig?.pagina || pageNum || pend[0]?.pagina || (parte === 'sol' ? 0 : q?.originPage) || figs.find((f) => f.pagina && minha(f))?.pagina) || 1), total);
+      Object.assign(St, { on: true, parte, mode, q, doc, solta: Boolean(solta), total: solta ? 1 : total, rot: fig?.rot || 0, figs, sel: fig ? fig.key : null, slot: parte === 'sol' && mode === 'question' ? 'solucao|' : 'enunciado|', slotFixo: false, tool: '', hist: [], ver: 0, salvo: 0, erro: '', pend });
       openModal('modalCrop'); stPanel(); stEl('cropScroll').focus({ preventScroll: true });
       await stShow(n, tk, true);
       if (tk !== St.token) return;
@@ -3298,7 +3558,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     /** Onde a questão está na página: pelas regras do leitor ou pelas figuras que ela já tem. */
     function stArea(page) {
       const q = St.q; if (!q) return null;
-      if (page.items?.length && q.numero) {
+      if (page.items?.length && q.numero && St.parte !== 'sol') {
         try { const r = Leitor.page(page.items, page.pageW, page.pageH, page.candidates || []), h = r.questoes.find((x) => x.numero === String(Number(q.numero))); if (h) return [h.area.x0, h.area.y0, h.area.x1, Math.min(980, h.area.y1)]; } catch {}
       }
       const bs = St.figs.filter(stHere).map((f) => f.caixa); if (!bs.length) return null;
@@ -3359,13 +3619,15 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     }
 
     /* ---------- painel: a questão como vai ficar ---------- */
-    function stSlots() {
+    /** Lugares da parte aberta ('q' ou 'sol'); 'tudo' = os dois. */
+    function stSlots(parte = St.parte) {
       const q = St.q, S = ['enunciado|'];
+      if (q && St.mode === 'question' && parte !== 'q') { const L = [...new Set([...(q.itens || []).map((i) => i.letra), ...St.figs.filter((f) => f.papel === 'solucao' && f.ref).map((f) => f.ref)])].sort().map((l) => `solucao|${l}`); if (parte === 'sol') return ['solucao|', ...L]; return [...stSlots('q'), 'solucao|', ...L]; }
       if (!q) return [...S, ...'ABCDE'.split('').map((l) => `alternativa|${l}`), ...'abcde'.split('').map((l) => `item|${l}`), 'solucao|'];
       const has = (p) => St.figs.filter((f) => f.papel === p).map((f) => f.ref);
       const alts = 'ABCDE'.split('').filter((l) => q.alternativas?.[l] || has('alternativa').includes(l) || (q.tipo === 'objetiva' && !(q.itens || []).length));
       const its = [...new Set([...(q.itens || []).map((i) => i.letra), ...has('item')])].sort();
-      return [...S, ...alts.map((l) => `alternativa|${l}`), ...its.map((l) => `item|${l}`), 'solucao|'];
+      return [...S, ...alts.map((l) => `alternativa|${l}`), ...its.map((l) => `item|${l}`), ...(St.mode === 'question' ? [] : ['solucao|'])];
     }
     function stPanel() {
       const q = St.q, nav = state.rec.nav || [], i = q ? nav.indexOf(q.id) : -1;
@@ -3375,20 +3637,22 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       stEl('stPrevQ').disabled = i <= 0; stEl('stNextQ').disabled = i >= nav.length - 1;
       stEl('stOther').style.display = St.mode === 'question' && !St.solta ? '' : 'none';
       const thumb = (f) => `<button type="button" class="st-thumb ${f.key === St.sel ? 'on' : ''}" data-key="${f.key}" title="${stHere(f) ? 'Arraste para outro lugar da questão' : `Está na página ${f.pagina || '?'}`}">${f.busy ? '<span class="tiny mut">Recortando…</span>' : figImgHtml(f, `Figura: ${slotName(slotKey(f))}`, `width:${Math.min(100, (f.cm || 7) / 9 * 100)}%`)}</button>`;
-      const txt = (k) => { const [p, r] = k.split('|'); if (!q) return ''; return p === 'enunciado' ? q.enunciado : p === 'alternativa' ? q.alternativas?.[r] || '' : p === 'item' ? (q.itens || []).find((x) => x.letra === r)?.texto || '' : ''; };
+      const txt = (k) => { const [p, r] = k.split('|'); if (!q) return ''; return p === 'enunciado' ? q.enunciado : p === 'alternativa' ? q.alternativas?.[r] || '' : p === 'item' ? (q.itens || []).find((x) => x.letra === r)?.texto || '' : p === 'solucao' && !r ? q.solucao || '' : ''; };
       const drag = St.drag?.tipo === 'mover';
+      const pt = stEl('stParte'); pt.style.display = St.mode === 'question' && !St.solta ? '' : 'none'; pt.innerHTML = [['q', 'Questão'], ['sol', 'Solução']].map(([k, t]) => `<button type="button" class="seg-btn ${St.parte === k ? 'on' : ''}" aria-pressed="${St.parte === k}" data-act="stParte" data-s0="${k}">${t} <b>${St.figs.filter((f) => naParte(f, k)).length}</b></button>`).join('');
       stEl('stSheet').innerHTML = stSlots().map((k) => {
         const [p, r] = k.split('|'), figs = St.figs.filter((f) => slotKey(f) === k), t = txt(k), on = St.slot === k && St.slotFixo;
         const lab = p === 'alternativa' ? `<b class="st-l">${r}</b>` : p === 'item' ? `<b class="st-l it">${r})</b>` : `<b class="st-t">${slotName(k)}</b>`;
-        return `<div class="st-slot ${p} ${on ? 'on' : ''} ${figs.length || t ? '' : 'vazio'}" data-slot="${k}" role="button" tabindex="0" aria-pressed="${on}" aria-label="Pôr a próxima figura em ${slotName(k)}">${lab}<div class="st-c">${t ? `<div class="st-x">${mathHtml(t)}</div>` : ''}${figs.length ? `<div class="st-figs">${figs.map(thumb).join('')}</div>` : on || !t ? `<span class="st-drop">${on ? 'A próxima figura entra aqui' : p === 'solucao' ? 'Sem figura' : 'Solte uma figura aqui'}</span>` : ''}</div></div>`;
+        return `<div class="st-slot ${p} ${on ? 'on' : ''} ${figs.length || t ? '' : 'vazio'}" data-slot="${k}" role="button" tabindex="0" aria-pressed="${on}" aria-label="Pôr a próxima figura em ${slotName(k)}">${lab}<div class="st-c">${t ? `<div class="st-x">${mathHtml(t)}</div>` : ''}${figs.length ? `<div class="st-figs">${figs.map(thumb).join('')}</div>` : on || !t ? `<span class="st-drop">${on ? 'A próxima figura entra aqui' : 'Solte uma figura aqui'}</span>` : ''}</div></div>`;
       }).join('');
       prefetchVisibleFigures(St.figs.map((f) => f.fileId).filter((x) => x && !state.figCache.has(x))).then(() => St.on && stEl('stSheet').querySelector('[data-fig-id]') && stFillThumbs()).catch(() => {});
       stFoot();
     }
+    ACTIONS.stParte = async (p) => { if (St.parte === p || St.mode !== 'question') return; if (!await stSave()) return; await window.openRecortador(St.q.id, null, null, p); };
     function stFillThumbs() { stEl('stSheet').querySelectorAll('[data-fig-id]').forEach((el) => { const src = state.figCache.get(el.dataset.figId); if (src) el.outerHTML = `<img src="${src}" alt="Figura">`; }); }
     function stFoot() {
       const dirty = St.ver !== St.salvo, s = stEl('stStatus');
-      s.className = 'st-status ' + (St.erro ? 'err' : ''); s.textContent = St.mode !== 'question' ? plural(St.figs.length, 'figura', 'figuras') : St.erro ? `Não salvou: ${St.erro}` : St.saving || dirty ? 'Salvando…' : St.ver ? 'Salvo' : '';
+      s.className = 'st-status ' + (St.erro ? 'err' : ''); s.textContent = St.mode !== 'question' ? plural(St.figs.length, 'figura', 'figuras') : { erro: 'Não gravado: veja o aviso', salvando: 'Gravando…' }[St.q ? Fila.estado(St.q.id) : ''] || (dirty ? 'Gravando…' : St.ver ? 'Gravado' : '');
       stEl('stUndo').disabled = !St.hist.length;
       const nav = state.rec.nav || [], i = St.q ? nav.indexOf(St.q.id) : -1, last = i < 0 || i >= nav.length - 1, main = stEl('btnCropApply');
       main.textContent = St.mode === 'editor' ? 'Pôr na questão' : St.mode === 'page' ? 'Criar questão' : last || !stSeq() ? 'Está certo' : 'Está certo, próxima';
@@ -3408,21 +3672,17 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     async function stSave(force) {
       clearTimeout(St.timer);
       if (St.mode !== 'question' || !St.q) return true;
-      if (St.saving) { await St.saving; if (St.ver === St.salvo && !force) return true; }
       if (St.ver === St.salvo && !force) return true;
       if (St.figs.some((f) => f.busy)) { await new Promise((r) => setTimeout(r, 250)); return stSave(force); }
-      const qid = St.q.id, ver = St.ver, order = stSlots(), figs = [...St.figs].sort((a, b) => order.indexOf(slotKey(a)) - order.indexOf(slotKey(b))), srv = new Set(qFigs(state.questions.find((x) => x.id === qid)).map((f) => f.fileId));
-      const pay = figs.map((f, i) => { const o = { papel: f.papel, ref: f.ref || '', cm: f.cm, w: f.w, h: f.h, pagina: f.pagina, caixa: f.caixa, rot: f.rot || 0, pos: f.pos || '', legenda: f.legenda || '', ordem: i + 1 }; if (f.fileId && srv.has(f.fileId)) o.fileId = f.fileId; else { o.dataUrl = f.dataUrl || state.figCache.get(f.fileId); if (!o.dataUrl) return null; } return o; }).filter(Boolean);
-      St.saving = (async () => {
-        const saved = await callServer('apiSyncFigures', state.token, qid, pay);
-        (saved.figuras || []).forEach((f, i) => { const src = pay[i]?.dataUrl; if (src) state.figCache.set(f.fileId, src); const loc = figs[i]; if (loc) { loc.srvId = f.fileId; if (!loc.dataUrl || pay[i]?.dataUrl === loc.dataUrl) loc.fileId = f.fileId; } });
-        mergeQuestion(saved, true); if (St.q?.id === qid) { St.q = state.questions.find((x) => x.id === qid); St.salvo = Math.max(St.salvo, ver); }
-        state.rec.sujo = true;
-      })();
-      stFoot();
-      try { await St.saving; St.erro = ''; return true; }
-      catch (e) { St.erro = e.message; toast(`As figuras não foram salvas: ${e.message}`, 'err', 6000); return false; }
-      finally { St.saving = null; stFoot(); if (St.on && St.q?.id === qid && St.ver !== St.salvo && !St.erro) St.timer = setTimeout(stSave, 600); }
+      const qid = St.q.id, ver = St.ver, order = stSlots('tudo'), figs = [...St.figs].sort((a, b) => order.indexOf(slotKey(a)) - order.indexOf(slotKey(b)) || (a.papel === 'solucao' && a.caixa && b.caixa ? (a.pagina || 0) - (b.pagina || 0) || a.caixa[1] - b.caixa[1] : 0)), srv = new Set(qFigs(state.questions.find((x) => x.id === qid)).map((f) => f.fileId)), img = {}, pay = [];
+      figs.forEach((f) => {
+        f.fileId = Fila.id(f.fileId);
+        if (!f.fileId || !srv.has(f.fileId)) { const d = f.dataUrl || state.figCache.get(f.fileId); if (!d) return; f.fileId = Fila.nova(d); img[f.fileId] = d; }
+        pay.push({ fileId: f.fileId, papel: f.papel, ref: f.ref || '', cm: f.cm, w: f.w, h: f.h, pagina: f.pagina, caixa: f.caixa, rot: f.rot || 0, pos: f.pos || '', txt: f.txt || undefined, imp: f.imp || undefined, legenda: f.legenda || '', auto: Boolean(f.auto), ordem: pay.length + 1 });
+      });
+      // a tela segue; o envio acontece na fila
+      state.rec.sujo = true; Fila.figs(qid, pay, img, St.parte || 'q'); St.q = state.questions.find((x) => x.id === qid) || St.q; St.salvo = Math.max(St.salvo, ver);
+      stFoot(); return true;
     }
 
     /* ---------- recortar ---------- */
@@ -3449,6 +3709,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     function stGuess(box) {
       if (St.slotFixo) return St.slot;
       const q = St.q; if (!q) return 'enunciado|';
+      if (St.mode === 'question' && St.parte === 'sol') { const c = (St.rects || []).filter((r) => /^\(?[a-h]\)|^item\s+[a-h]\)/i.test(String(r[4]).trim()) && r[1] < box[1] + 12).map((r) => ({ l: String(r[4]).toLowerCase().replace(/item/, '').replace(/[()\s]/g, '')[0], y: r[1] })).sort((a, b) => b.y - a.y)[0]; return c && stSlots().includes(`solucao|${c.l}`) ? `solucao|${c.l}` : 'solucao|'; }
       const cy = (box[1] + box[3]) / 2, slots = stSlots();
       const labs = (St.rects || []).filter((r) => /^\(?[A-Ea-e]\)/.test(String(r[4]).trim())).map((r) => ({ l: String(r[4]).replace(/[()\s]/g, '')[0], r }));
       if (q.tipo === 'objetiva') {
@@ -3460,17 +3721,19 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       }
       return 'enunciado|';
     }
+    const q0Texto = (q) => Boolean(String(q?.solucao || '').trim());
     async function stAdd(box, slot, { snap = false, quiet = false } = {}) {
       const [papel, ref] = slot.split('|');
       if (!quiet) stPush();
       const f = { key: uid(), papel, ref, pagina: St.n, rot: St.rot, caixa: rotBox(box, (360 - St.rot) % 360).map(Math.round), apagar: [], busy: true };
+      if (papel === 'solucao' && St.mode === 'question') { if (!q0Texto(St.q) || St.figs.some((x) => x.papel === 'solucao' && x.pos === 'tira')) f.pos = 'tira'; if (St.doc.imp) f.imp = St.doc.imp; f.local = St.doc.id; }
       St.figs.push(f); St.sel = quiet ? St.sel : f.key;
       if (!quiet) { stPaint(); stPanel(); }
       try { await stCut(f, box, snap); }
       catch (e) { St.figs = St.figs.filter((x) => x !== f); if (!quiet) { St.hist.pop(); toast(`Não recortei: ${e.message}.`, 'warn'); stPaint(); stPanel(); } return null; }
       finally { f.busy = false; }
       // pôs numa alternativa ou item escolhido por você: a vez passa para o próximo vazio
-      if (St.slotFixo && !quiet) { const all = stSlots(), nx = all.slice(all.indexOf(slot) + 1).find((k) => k.split('|')[0] === papel && !St.figs.some((x) => slotKey(x) === k)); if (papel !== 'enunciado' && nx) St.slot = nx; else if (papel !== 'enunciado') { St.slotFixo = false; St.slot = 'enunciado|'; } }
+      if (St.slotFixo && !quiet) { const all = stSlots(), nx = all.slice(all.indexOf(slot) + 1).find((k) => k.split('|')[0] === papel && !St.figs.some((x) => slotKey(x) === k)); if (papel !== 'enunciado' && nx) St.slot = nx; else if (papel !== 'enunciado') { St.slotFixo = false; St.slot = St.mode === 'question' && St.parte === 'sol' ? 'solucao|' : 'enunciado|'; } }
       if (quiet) { St.ver++; clearTimeout(St.timer); St.timer = setTimeout(stSave, 1500); } else stChanged();
       return f;
     }
@@ -3512,7 +3775,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     function stEnd() {
       clearTimeout(St.timer); St.on = false; St.token++; St.drag = null; closeModal('modalCrop'); St.pages.clear();
       renderBank(); renderExam(); updateBadges();
-      if (state.rec.sujo) { state.rec.sujo = false; loadRecortes(); loadServerImports(); }
+      if (state.rec.sujo) { renderRecortes(); updateRecBadge(); Fila.avisa(); }
     }
     /** Botão principal: confirma as figuras e segue. */
     ACTIONS.stDone = async () => {
@@ -3520,7 +3783,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       if (St.mode === 'page') { const { doc, n } = St, figs = St.figs.map(({ key, busy, manual, apagar, ...x }) => x); stEnd(); openQuestionEditor(null, { fonte: doc.meta.fonte, ano: doc.meta.ano, fase: doc.meta.fase, nivel: doc.meta.nivel, figuras: figs, originFile: doc.nome, originPage: n, importId: doc.importId, pageCtx: { jobId: doc.id, pageNum: n } }); return; }
       const btn = stEl('btnCropApply'), qid = St.q.id; btn.disabled = true;
       try {
-        const cur = state.questions.find((x) => x.id === qid), force = Boolean(cur?.figPendentes?.lista?.length) || qFigs(cur).some((f) => f.auto);
+        const cur = state.questions.find((x) => x.id === qid), force = (cur?.figPendentes?.lista || []).some(stMinha) || qFigs(cur).some((f) => f.auto && stMinha(f));
         if (!await stSave(force)) return;
         const ids = state.rec.nav || [], nx = stSeq() ? ids[ids.indexOf(qid) + 1] : null;
         if (nx) await window.openRecortador(nx); else { stEnd(); toast(stSeq() && ids.length > 1 ? 'Conferência terminada.' : 'Figuras salvas na questão.', 'ok'); }
@@ -3615,7 +3878,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
         if (k === '+' || k === '=') { stop(); ACTIONS.cropZoom(1); return; } if (k === '-') { stop(); ACTIONS.cropZoom(-1); return; }
         if (k === 'PageDown' || k === 'PageUp') { stop(); ACTIONS.stGo(k === 'PageDown' ? 1 : -1); return; }
         if (f && /^Arrow/.test(k) && stHere(f)) { stop(); const s = e.shiftKey ? 10 : 2, dx = k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, dy = k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0, b = curBox(f); stPush(); stRecut(f, Figuras.clampBox([b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy])); return; }
-        const L = k.length === 1 && /[a-h0]/i.test(k) && (k === '0' ? 'enunciado|' : stSlots().find((s) => s.split('|')[1].toLowerCase() === k.toLowerCase()));
+        const L = k.length === 1 && /[a-h0]/i.test(k) && (k === '0' ? stSlots()[0] : stSlots().find((s) => s.split('|')[1].toLowerCase() === k.toLowerCase()));
         if (L) { stop(); if (f) stMove(f, L); else { St.slot = L; St.slotFixo = true; stPanel(); } }
       }, true);
       window.addEventListener('resize', () => { if (St.on) stZoom(St.zoom); });
@@ -3626,7 +3889,8 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
 
     /* ---- Figura direto no cartão do banco: tamanho, posição, corte, remoção ---- */
     async function patchFigure(qid, fileId, patch) {
-      try { mergeQuestion(await callServer('apiUpdateFigure', state.token, qid, fileId, patch)); } catch (e) { toast(e.message, 'err'); }
+      const q = state.questions.find((x) => x.id === qid); if (!q) return; fileId = Fila.id(fileId);
+      Fila.figs(qid, qFigs(q).map((f) => (f.fileId === fileId ? { ...f, ...patch } : f)), {}, true); renderBank(); renderExam();
     }
     const figSizeSave = {};
     ACTIONS.figSize = (qid, fileId, d) => {
@@ -3641,11 +3905,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     ACTIONS.figDelete = async (qid, fileId) => {
       const q = state.questions.find((x) => x.id === qid); if (!q) return;
       if (!await askConfirm({ title: 'Remover figura', message: 'Tirar esta figura da questão? Depois você pode recortá-la de novo na página original.', confirmLabel: 'Remover', danger: true })) return;
-      try {
-        const payload = { ...q, figuras: qFigs(q).filter((f) => f.fileId !== fileId) };
-        Object.keys(payload).forEach((k) => { if (k.startsWith('_')) delete payload[k]; });
-        mergeQuestion(await callServer('apiSaveQuestion', state.token, payload)); loadRecortes();
-      } catch (e) { toast(e.message, 'err'); }
+      Fila.figs(qid, qFigs(q).filter((f) => f.fileId !== Fila.id(fileId)), {}, true); state.rec.sujo = true; renderBank(); renderExam(); updateBadges();
     };
     const POS_OPTIONS = [['', 'Posição automática'], ['abaixo', 'Abaixo do trecho'], ['lado', 'Ao lado'], ['fim', 'No fim do texto']];
     function figCardHtml(q, f, editable) {
@@ -3653,7 +3913,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       return `<figure class="fig-card ${f.auto ? 'auto' : ''}">
         <button type="button" class="fig-zoom" title="Ampliar" data-act="zoomQuestionFig" ${a}>${figImgHtml(f, 'Figura da questão')}</button>
         ${editable && f.fileId ? `<select class="select" aria-label="Papel da figura" data-change="figRole" ${a} data-s2="@value">${roleSelectHtml(f)}</select>
-        ${f.papel === 'alternativa' ? '' : `<select class="select" aria-label="Posição na prova" data-change="figPos" ${a} data-s2="@value">${POS_OPTIONS.map(([v, t]) => `<option value="${v}" ${(f.pos || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`}
+        ${f.papel === 'alternativa' || f.pos === 'tira' ? '' : `<select class="select" aria-label="Posição na prova" data-change="figPos" ${a} data-s2="@value">${POS_OPTIONS.map(([v, t]) => `<option value="${v}" ${(f.pos || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>`}
         <div class="fig-tools"><button type="button" class="btn btn-xs btn-soft" title="Imprimir menor" data-act="figSize" ${a} data-j2="-1">−</button><span class="tiny" data-cm-of="${esc(f.fileId)}">${f.cm ? `${String(f.cm).replace('.', ',')} cm` : 'auto'}</span><button type="button" class="btn btn-xs btn-soft" title="Imprimir maior" data-act="figSize" ${a} data-j2="1">+</button>
           <button type="button" class="btn btn-xs btn-soft" title="Aumentar, reduzir ou refazer o corte na página original" data-act="openRecortador" data-s0="${esc(q.id)}" data-j1="${f.pagina || 'null'}" data-s2="${esc(f.fileId)}">${ICONS.crop} Corte</button>
           <button type="button" class="btn btn-xs btn-danger" title="Remover figura" aria-label="Remover figura" data-act="figDelete" ${a}>${ICONS.close}</button></div>` : `<figcaption>${esc(PAPEL_LABEL(f))}</figcaption>`}
@@ -3687,13 +3947,12 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
         try {
           const q = state.questions.find((x) => x.id === id); if (!q) continue;
           const meus = sel.filter((x) => x.qid === id), figuras = qFigs(q).flatMap((f) => { const x = meus.find((y) => y.fid === f.fileId); return !x ? [f] : x.r.apagar ? [] : [{ ...f, fileId: '', dataUrl: x.r.dataUrl, w: x.r.w, h: x.r.h, cm: x.r.cm || f.cm, caixa: x.r.caixa || f.caixa }]; });
-          const payload = { ...q, figuras }; Object.keys(payload).forEach((k) => { if (k.startsWith('_')) delete payload[k]; });
-          mergeQuestion(await callServer('apiSaveQuestion', state.token, payload), true); feito += meus.length;
+          const img = {}; Fila.figs(id, figuras.map((f) => { if (!f.dataUrl) return f; const { dataUrl, ...r } = f; r.fileId = Fila.nova(dataUrl); img[r.fileId] = dataUrl; return r; }), img, true); feito += meus.length;
         } catch (e) { falhou++; console.warn('Faxina:', e); }
       }
       Faxina.on = false; Faxina.list = null; Faxina.msg = '';
       toast(`${feito} figura(s) corrigida(s)${falhou ? ` · ${falhou} questão(ões) não puderam ser gravadas; tente de novo` : ''}.`, falhou ? 'warn' : 'ok', 6000);
-      renderBank(); renderExam(); updateBadges(); await loadRecortes(); renderRecortes();
+      renderBank(); renderExam(); updateBadges(); state.rec.sujo = true;
     };
     function renderFaxina() {
       const el = document.getElementById('faxinaBox'); if (!el) return; const l = Faxina.list;
@@ -3707,17 +3966,19 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
     }
 
     /* ---- Aba Recortes: uma questão por cartão ---- */
-    const recRow = (q) => { const o = state.rec.list.find((r) => r.id === q.id); return { id: q.id, numero: q.numero, titulo: q.titulo, q, pend: q.figPendentes?.lista?.length || 0, auto: qFigs(q).filter((f) => f.auto).length, temPdf: o ? o.temPdf : Boolean(q.importId) }; };
+    const recP = () => (state.rec.tipo === 'sol' ? 'sol' : 'q');
+    const recRow = (q) => { const o = state.rec.list.find((r) => r.id === q.id); return { id: q.id, numero: q.numero, titulo: q.titulo, q, ...recTem(q, recP()), temPdf: recP() === 'sol' ? Boolean(solFonte(q)) : o ? o.temPdf : Boolean(q.importId) }; };
     function recVisible() {
       const f = state.rec.filter, s = stripAcc(state.rec.search || '');
-      let list = f === 'banco' ? state.questions.map(recRow) : state.rec.list.map((r) => state.questions.find((q) => q.id === r.id)).filter(Boolean).map(recRow);
+      let list = f === 'banco' ? (recP() === 'sol' ? state.questions.filter(temSol) : state.questions).map(recRow) : state.rec.list.map((r) => state.questions.find((q) => q.id === r.id)).filter(Boolean).map(recRow).filter((r) => r.pend || r.auto);
       if (f === 'pend') list = list.filter((r) => r.pend); else if (f === 'rev') list = list.filter((r) => r.auto && !r.pend);
       if (s) list = list.filter((r) => stripAcc(`${r.numero} ${r.titulo} ${r.q.fonte} ${r.q.ano} ${r.q.enunciado} ${r.q.originFile}`).includes(s));
       return list;
     }
     function renderRecortes() {
       const box = document.getElementById('recBox'); if (!box) return;
-      const all = state.rec.list, f = state.rec.filter, list = recVisible();
+      const P = recP(), sol = P === 'sol', all = state.rec.list.map((r) => ({ ...r, ...recTem(r, P) })).filter((r) => r.pend || r.auto), f = state.rec.filter, list = recVisible();
+      document.getElementById('recTit').textContent = sol ? 'Figuras das soluções' : 'Figuras das questões'; document.getElementById('recSub').textContent = sol ? 'Só o que pertence à solução. O corte abre no PDF das soluções; as figuras do enunciado ficam na outra aba.' : 'Enunciado, itens e alternativas. As figuras das soluções ficam na outra aba.';
       const nPend = all.reduce((a, r) => a + r.pend, 0), nRev = all.reduce((a, r) => a + r.auto, 0);
       const pages = Math.max(1, Math.ceil(list.length / PAGE_SIZE.rec));
       state.rec.page = Math.min(Math.max(1, state.rec.page), pages);
@@ -3729,21 +3990,21 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
           ${nPend ? `<button type="button" class="btn btn-sm btn-accent" data-act="recAutoNow" ${state.autoBusy || state.srvResolve ? 'disabled' : ''}>Recortar tudo agora (${nPend})</button>` : ''}
           <span class="tiny mut">${nPend} figura(s) para recortar · ${nRev} recorte(s) automático(s) a revisar</span>
         </div>
-        <div id="faxinaBox"></div>
-        <div class="seg">${tab('todos', 'Com pendência', all.length)}${tab('pend', 'Para recortar', all.filter((r) => r.pend).length)}${tab('rev', 'A revisar', all.filter((r) => r.auto && !r.pend).length)}${tab('banco', 'Todas do banco', state.questions.length)}</div>
-        ${slice.length ? `<div class="rec-list">${slice.map((r) => { const q = r.q, figs = qFigs(q); return `
-          <article class="rec-card">
+        ${sol ? '' : '<div id="faxinaBox"></div>'}
+        <div class="seg">${tab('todos', 'Com pendência', all.length)}${tab('pend', 'Para recortar', all.filter((r) => r.pend).length)}${tab('rev', 'A revisar', all.filter((r) => r.auto && !r.pend).length)}${tab('banco', sol ? 'Todas com solução' : 'Todas do banco', sol ? state.questions.filter(temSol).length : state.questions.length)}</div>
+        ${slice.length ? `<div class="rec-list">${slice.map((r) => { const q = r.q, figs = qFigs(q).filter((x) => naParte(x, P)); return `
+          <article class="rec-card ${sol ? 'sol' : ''}">
             <div class="rec-head"><div class="rec-num">${esc(r.numero || '–')}</div>
               <div class="rec-main"><div class="rec-title">${esc(q.titulo || `Questão ${q.numero || ''}`)}</div>
-                <div class="tiny mut">${esc([q.fonte, q.ano, q.fase ? 'Fase ' + q.fase : '', q.nivel ? 'Nível ' + q.nivel : ''].filter(Boolean).join(' · '))}${q.originFile ? ` · ${esc(q.originFile)}` : ''}${q.originPage ? ` · pág. ${q.originPage}` : ''}${r.temPdf ? '' : ' · PDF não guardado'}</div></div>
+                <div class="tiny mut">${esc([q.fonte, q.ano, q.fase ? 'Fase ' + q.fase : '', q.nivel ? 'Nível ' + q.nivel : ''].filter(Boolean).join(' · '))}${sol ? '' : `${q.originFile ? ` · ${esc(q.originFile)}` : ''}${q.originPage ? ` · pág. ${q.originPage}` : ''}`}${r.temPdf ? '' : sol ? ' · PDF das soluções não guardado' : ' · PDF não guardado'}</div></div>
               <div class="rec-acts"><button type="button" class="btn btn-sm btn-accent" data-act="openRecortador" data-s0="${esc(q.id)}">${ICONS.crop} Recortar na página</button>
                 ${r.auto && !r.pend ? `<button type="button" class="btn btn-sm btn-soft" data-act="recReview" data-s0="${esc(q.id)}">Está certo</button>` : ''}
                 ${r.pend ? `<button type="button" class="btn btn-sm btn-soft" title="Deixa a questão sem as figuras que faltam" data-act="recDismiss" data-s0="${esc(q.id)}">Dispensar</button>` : ''}</div></div>
-            <div class="rec-text">${mathHtml(clipMath(q.enunciado || q.itens?.[0]?.texto || '', 320))}</div>
-            <div class="fig-strip">${figs.map((x) => figCardHtml(q, x, true)).join('')}${(q.figPendentes?.lista || []).map((it) => `<button type="button" class="fig-missing" data-act="openRecortador" data-s0="${esc(q.id)}" data-j1="${it.pagina}">${ICONS.crop}<b>Falta: ${esc(PAPEL_LABEL(it))}</b><span class="tiny">página ${it.pagina}</span></button>`).join('')}${!figs.length && !r.pend ? '<span class="tiny mut">Sem figuras.</span>' : ''}</div>
+            <div class="rec-text">${mathHtml(clipMath(q.enunciado || q.itens?.[0]?.texto || '', sol ? 140 : 320))}</div>${sol && q.solucao ? `<div class="rec-text rec-sol"><b>Solução</b> ${mathHtml(clipMath(q.solucao, 320))}</div>` : ''}
+            <div class="fig-strip">${figs.map((x) => figCardHtml(q, x, true)).join('')}${(q.figPendentes?.lista || []).filter((x) => naParte(x, P)).map((it) => `<button type="button" class="fig-missing" data-act="openRecortador" data-s0="${esc(q.id)}" data-j1="${it.pagina}">${ICONS.crop}<b>Falta: ${esc(PAPEL_LABEL(it))}</b><span class="tiny">página ${it.pagina}</span></button>`).join('')}${!figs.length && !r.pend ? `<span class="tiny mut">${sol ? 'Solução só com texto, sem figura.' : 'Sem figuras.'}</span>` : ''}</div>
           </article>`; }).join('')}</div>` : `<div class="empty-note">${f === 'banco' || all.length ? 'Nenhuma questão aqui.' : 'Tudo recortado. Para mexer em qualquer questão, use “Todas do banco”.'}</div>`}
         ${pagerHtml('rec', state.rec.page, list.length)}`;
       renderFaxina();
-      if (document.getElementById('view-recortes').classList.contains('active')) prefetchVisibleFigures(qFigIds(slice.map((r) => r.q)));
+      if (document.getElementById('view-recortes').classList.contains('active')) prefetchVisibleFigures(slice.flatMap((r) => qFigs(r.q)).filter((x) => naParte(x, P)).map((x) => x.fileId).filter(Boolean));
     }
 </script>
