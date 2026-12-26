@@ -1,0 +1,158 @@
+PRIMO (antes, Central de Simulados) - versão 12.2 (Google Apps Script)
+
+NOVO NA 12.2 (de quem já está na 12: Codigo, AppCore e PdfFigures)
+LEITURA: questão lida sem IA é sempre salva; a IA só melhora depois. Página com conteúdo que ninguém reconheceu vai para a IA.
+TIPO DO ARQUIVO: o nome e o conteúdo decidem; a IA não contraria. Em Andamento dá para trocar ("Este arquivo é").
+SOLUÇÕES: nunca vão para outra prova; na OBMEP, no máximo 6 na 2ª fase e 20 na 1ª.
+PRIMEIRO PASSO: Questões > Completar > "erros de importação para arrumar" > Arrumar.
+
+NOVO NA 12.1 (de quem já está na 12: Codigo e PdfFigures)
+IMPORTAR: o que foi para o servidor agora aparece sempre em Andamento, com o botão "Começar agora". Se o Google demorar, o app chama o servidor de novo.
+
+NOVO NA VERSÃO 12 (de quem já está na 11.x: todos, menos o Index)
+COMPLETAR O BANCO (Questões > Completar): cada prova vira uma linha de bolhas. "Fazer tudo" arruma textos, reconhece assuntos e relê os PDFs guardados, sem IA. Para desfazer textos e assuntos: Revisor.
+TURMAS: chamada, frequência, permanência e relatório para a escola, sem nomes de alunos.
+IA: enunciado com número que não está na página sai marcado para revisar. A chave não vai mais no endereço.
+
+NOVO NA 11.2 (de quem já está na 11.1: Codigo, Views, AppCore e PdfFigures)
+IA SEM COTA: nenhuma página é mais pulada. O arquivo espera e continua sozinho.
+PÁGINAS JÁ PULADAS: Importar > Andamento > Ler todas.
+NEMOTRON E OUTROS: ajudam também na importação pelo servidor, lendo o texto do PDF. Ajustes aceita um terceiro provedor.
+SEM IA: gabaritos em tabela e soluções escaneadas são lidos pelo próprio navegador.
+
+NOVO NA 11.1 (de quem já está na 11: Codigo, Styles, Views, AppCore e PdfFigures)
+IMPORTAÇÕES: "Limpar lista" tira tudo o que já terminou, com Desfazer. Questões, PDFs e recortes continuam guardados.
+O alto da tela mostra o que está importando. O Início mostra o que terminou com o app fechado. Se a leitura era neste navegador e parou, ela continua quando você abrir de novo.
+
+NOVO NA VERSÃO 11
+TROQUE OS 7 ARQUIVOS, inclusive o Index. Se algum ficar para trás, o app abre uma página dizendo qual falta.
+VISUAL: lousa no tema escuro, papel no claro. O menu virou um trilho à esquerda; conta e tema ficam no alto.
+BUSCA GERAL (Ctrl K): questões, simulados, turmas, alunos e telas.
+BANCO: lista à esquerda, questão à direita. A bolha põe ou tira do simulado. Setas navegam; aperte ? para ver os atalhos.
+MODO AULA (Projetar): uma questão por vez, letra grande, gabarito, solução, tempo e giz para riscar. Em Resultados, "Corrigir em aula" começa pela questão que a turma mais errou.
+REVISAR SOLUÇÕES: a questão que parece certa aparece inteira ao lado, com o que tem em comum com a solução.
+SAÚDE DO APP (Ajustes): confere arquivos, planilha, Drive, IA e backup, e copia um relatório sem dados pessoais.
+
+NOVO NA 10.2
+GRAVAÇÃO EM SEGUNDO PLANO: recortes e edições aparecem na hora e são gravados por trás. Um aviso pequeno mostra "Gravando". Se a internet cair, o app tenta de novo; se você fechar a aba, ele termina quando você abrir de novo no mesmo navegador.
+As figuras já vistas ficam guardadas neste navegador e não são baixadas de novo. Ao sair da conta, essa cópia é apagada.
+FIGURAS DAS QUESTÕES e FIGURAS DAS SOLUÇÕES agora são abas separadas em Importar. Cada uma abre o PDF certo, e confirmar uma não confirma a outra. No estúdio, a chave Questão / Solução alterna entre elas.
+
+NOVO NA 10.1: Revisor > Soluções confere se cada solução é da questão onde está.
+Compara nomes, números, fórmulas e itens, sem IA. Só muda de lugar quando a outra questão é claramente a certa e está livre. O resto aparece em "Em dúvida".
+Questões que você já editou à mão não mudam sozinhas: viram sugestão. Em "Movidas" você vê, desfaz ou aceita. O que você desfaz não se repete.
+Ao enviar um PDF de soluções com ano, fase ou nível errado, o app reconhece a prova pelo texto. Com o Revisor ligado, a conferência também roda de madrugada.
+
+NOVO NA VERSÃO 10
+Troque os 7 arquivos: Codigo.gs e Index mudam pouco, mas os outros 5 mudam bastante e precisam ser da mesma versão.
+
+MEUS SIMULADOS: pastas, salvamento automático, duplicar, arquivar.
+MONTAR: clique numa questão da folha para editar, trocar, mover ou remover. As mudanças valem só naquele simulado, a não ser que você toque em "Salvar também no banco".
+IMPORTAR: enviar PDF e recortar figuras ficam na mesma aba. O ano, a fase e o tipo estão em "Opções".
+RECORTE À MÃO: fica exatamente onde você marcar. Para o app encostar as bordas no desenho, ligue "Ajustar as bordas sozinho" ou use "Encaixar".
+SOLUÇÕES: são recortadas do PDF oficial, sem IA, e ligadas à questão pelo ano, fase, nível e número. Para refazer as antigas, envie os PDFs com "Trocar as soluções" ligado.
+IA (Ajustes): o modelo secundário pode cuidar das revisões, dividir tudo ou ficar só de reserva.
+
+CARTÃO-RESPOSTA
+Cada cartão traz o código do aluno e da prova. Na correção por foto, o resultado cai no nome certo, mesmo com turmas misturadas.
+Cartões de reserva: saem em branco. Na correção aparece o nome escrito à mão, e você escolhe o aluno na lista.
+Se o cartão for de outra prova, o app avisa. Os cartões impressos nas versões anteriores continuam sendo lidos.
+Fotografe de cima, com os 4 círculos pretos aparecendo. Imprima em escala 100%.
+
+COMO ATUALIZAR (nada se perde: planilha, usuários, senhas, chave da IA e figuras continuam)
+1. Antes, em Ajustes, salve um backup das questões no Drive.
+2. No Apps Script, troque TODO o conteúdo de Codigo.gs e de Index.html pelos arquivos deste pacote.
+3. Troque também o conteúdo destes 5 (se ainda não existem, crie em "+" > HTML, sem digitar .html):
+   Styles   Views   AppCore   PdfFigures   ExamCards
+   Em cada um, apague o que vier pronto e cole o arquivo de mesmo nome.
+4. Salve. Implantar > Gerenciar implantações > lápis > Versão: Nova versão > Implantar. O link não muda.
+Se faltar algum arquivo, a página avisa qual é.
+
+COMO ESCREVER FÓRMULAS
+Entre cifrões: $\frac{3}{4}$   $\sqrt{2}$   $x_1^2$   $90^\circ$   $\overline{AB}$
+Sistema: $\begin{cases}x+y=5\\x-y=1\end{cases}$     Dinheiro continua normal: R$ 10,00
+Questões antigas: convertidas sozinhas depois da atualização (basta abrir o app uma vez).
+Antes, a aba Questoes é copiada para "Questoes antes do LaTeX" (fica oculta).
+
+PDF
+Na janela de impressão: escala 100%, margens "Nenhuma" ou "Padrão" e "Gráficos de plano de fundo" ligado (para sair a cor).
+
+DA VERSÃO 9
+Se o Google pedir autorização (backup e restauração usam o Drive), abra o editor do Apps Script e execute inicializarSistema uma vez.
+
+TURMAS (aba nova)
+Cada pessoa vê só as próprias turmas e as que alguém dividiu com ela. O administrador vê todas.
+Compartilhar: "Pode ver" ou "Vê e lança resultados". Dá para retirar quando quiser. Leitores nunca veem turmas nem resultados.
+As turmas que já existiam ficam com quem as criou. O administrador pode passar uma turma para outro professor em Compartilhar.
+Quem tem acesso à planilha no Google vê tudo por lá: não compartilhe a planilha.
+Trazer de uma planilha: aceita .xlsx, .csv ou colar. Mudar de turma: em Alunos, marque quem vai e escolha o destino; o histórico vai junto.
+
+VÁRIOS PROFESSORES NA MESMA PROVA
+Salve o simulado como compartilhado. Cada um abre esse simulado, imprime e corrige a própria turma, sem mudar o título.
+Com 2 turmas e 10 alunos ou mais, aparece a média da escola, sem nome de aluno, turma ou professor.
+
+BACKUP COMPLETO (Ajustes)
+Copia questões, simulados, turmas e resultados para uma planilha na pasta de backups do Drive. É automático a cada 7 dias, quando o administrador entra.
+Restaurar volta tudo ao dia do backup e guarda antes uma cópia do estado atual. Usuários, senhas e chave da IA não entram.
+
+RECOMEÇAR O BANCO (Ajustes)
+Escolha o que apagar e digite RECOMEÇAR. O app faz um backup completo antes. As figuras antigas continuam no Drive, para o backup poder voltar.
+
+NOME E ÍCONE (Ajustes)
+O app agora se chama Primo. Para trocar, escolha outra sugestão ou escreva um nome. Vale para todos.
+A planilha e as pastas do Drive continuam com o nome "Central de Simulados": não renomeie as pastas, o app as procura assim.
+
+BANCOS DE QUESTÕES SEM IA
+Envie o PDF do banco inteiro em Importar. Se ele for digital e no formato dos bancos recentes da OBMEP, o app separa
+as questões por nível, liga as soluções, monta as fórmulas e recorta as figuras, tudo no navegador.
+Mantenha a aba aberta até terminar. Se o formato for outro, o arquivo segue para a IA como antes.
+Depois, use Banco > Ferramentas > Classificar assuntos: o livro não traz o assunto das questões.
+
+MESMA QUESTÃO EM MAIS DE UM NÍVEL
+Ao importar, ela vira uma questão só, com todos os níveis marcados. Para as antigas, o Banco avisa e o botão "Juntar" resolve.
+Só junta se o texto, os números e as alternativas forem iguais. Questões parecidas geram aviso ao montar o simulado.
+
+RESULTADOS (aba nova)
+1ª fase: só acertos, por turma, aluno, assunto e questão. 2ª fase: nota pelos pontos de cada item. As duas não se somam.
+"Tabela para divulgar" imprime a lista para o mural. "Devolutivas" imprime meia folha por aluno, ou mais, com as soluções.
+2ª fase: abra a prova em Simulado e, em Resultados > 2ª fase, clique em Lançar notas.
+
+DIFICULDADE MEDIDA
+Aparece na questão quando pelo menos 8 alunos já a fizeram. Fácil: 70% ou mais acertam. Difícil: menos de 35%.
+Dá para filtrar no Banco e pedir quantas fáceis, médias e difíceis em Simulado > Montar automaticamente.
+
+LIXEIRA
+Banco > Ferramentas > Lixeira. Questões, turmas e resultados excluídos ficam 7 dias. Não apague as abas "Lixeira" e "Lixeira de turmas" da planilha.
+
+LEITURA DAS PROVAS
+O PDF digital é lido no próprio navegador, sem IA e em segundos. Só as páginas com dúvida vão para a IA, no servidor.
+Linhas que o PDF guardou como desenho são lidas por OCR no navegador (baixa cerca de 5 MB na primeira vez).
+Para desligar: Importar > "Ler sem IA tudo o que der".
+
+DIVISÃO DA IA - Ajustes
+Em Automático: Gemini Flash-Lite e Gemma dividem as páginas, Gemini Flash fica com as difíceis e Gemma com a revisão. Mesma chave.
+"Uso da IA hoje" mostra quanto cada modelo trabalhou. "Testar todos" confere a chave.
+
+RECORTES
+Clique na figura marcada para pôr na questão, ou arraste em volta de outra. Puxe as bordas para ajustar.
+Arraste a miniatura para o enunciado, a alternativa ou o item certo. Tudo é salvo sozinho.
+Teclas: Enter = está certo, Delete = tirar, Ctrl+Z = desfazer, letra A a E = mandar para a alternativa, + e - = zoom.
+Recortes > "Conferir em sequência" passa por todas, uma por vez.
+Questão antiga sem PDF guardado: o app pede o arquivo uma vez e liga às outras da mesma prova.
+
+CORRIGIR CARTÕES POR FOTO - Cartões > Corrigir por foto
+1. Deixe em Cartões a mesma turma, o mesmo modelo e o mesmo gabarito usados na impressão, com as marcas dos cantos ligadas.
+2. Fotografe de cima, com os 4 quadradinhos pretos aparecendo. Pode mandar várias fotos ou um PDF do scanner.
+3. Cartões impressos a partir da versão 7 trazem um código no topo que identifica o aluno. Nos antigos, escolha o nome na lista.
+4. Confira o que estiver com borda laranja e clique em Salvar resultados. O desempenho abre na aba Resultados.
+
+REVISOR AUTOMÁTICO (Banco > Revisor automático)
+1. Clique em "Revisar agora" para a primeira passada, ou ligue "Trabalhar sozinho no servidor" e feche o app.
+   Se o Google pedir autorização, abra o editor do Apps Script e execute inicializarSistema uma vez.
+2. Ele roda a cada 10 minutos até revisar tudo; depois confere o banco toda madrugada e quando chega prova nova.
+3. O que tem certeza, ele faz; na dúvida, vira sugestão. Tudo tem botão Desfazer.
+4. Questão que você escreveu ou corrigiu à mão ele não altera.
+As mudanças ficam na aba "Revisoes" da planilha: não apague essa aba, é ela que permite desfazer.
+
+ATUALIZAR QUESTÕES ANTIGAS PELO PDF
+Importar > "Ler de novo" no arquivo, ou envie o PDF outra vez com "Atualizar o texto das que já existem" marcado.

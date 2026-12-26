@@ -1,0 +1,1151 @@
+<i hidden data-primo="12.0"></i>
+  <!-- ===================================================================
+       TELA DE CARREGAMENTO / LOGIN (VALIDADO NO SERVIDOR APPS SCRIPT)
+  ==================================================================== -->
+  <div id="authScreen" class="auth-screen">
+    <div class="auth-card">
+      <div class="auth-arte" aria-hidden="true"><div class="folhas"><span class="folha fl-1" data-p="2"><span><span class="fl-h"><span>SIMULADO<br>Matemática</span><b>1</b></span><span class="fl-a">6º e 7º ano</span><span class="fl-b"><span>1</span><i></i><i></i><i></i><i class=on></i><i></i><span>2</span><i class=on></i><i></i><i></i><i></i><i></i><span>3</span><i></i><i></i><i class=on></i><i></i><i></i><span>4</span><i></i><i></i><i></i><i></i><i class=on></i><span>5</span><i></i><i class=on></i><i></i><i></i><i></i><span>6</span><i></i><i></i><i></i><i class=on></i><i></i></span></span></span><span class="folha fl-2" data-p="0"><span><span class="fl-h"><span>SIMULADO<br>Matemática</span><b>2</b></span><span class="fl-a">8º e 9º ano</span><span class="fl-b"><span>1</span><i></i><i></i><i></i><i></i><i class=on></i><span>2</span><i></i><i class=on></i><i></i><i></i><i></i><span>3</span><i></i><i></i><i></i><i class=on></i><i></i><span>4</span><i class=on></i><i></i><i></i><i></i><i></i><span>5</span><i></i><i></i><i class=on></i><i></i><i></i><span>6</span><i></i><i></i><i></i><i></i><i class=on></i></span></span></span><span class="folha fl-3" data-p="1"><span><span class="fl-h"><span>SIMULADO<br>Matemática</span><b>3</b></span><span class="fl-a">Ensino Médio</span><span class="fl-b"><span>1</span><i class=on></i><i></i><i></i><i></i><i></i><span>2</span><i></i><i></i><i class=on></i><i></i><i></i><span>3</span><i></i><i></i><i></i><i></i><i class=on></i><span>4</span><i></i><i class=on></i><i></i><i></i><i></i><span>5</span><i></i><i></i><i></i><i class=on></i><i></i><span>6</span><i class=on></i><i></i><i></i><i></i><i></i></span></span></span></div></div>
+      <div class="auth-corpo">
+      <div class="auth-brand">
+        <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div>
+          <div class="auth-nome app-nome">Primo</div>
+          <div class="small mut">Treino para olimpíadas de Matemática</div>
+        </div>
+      </div>
+
+      <div class="auth-welcome">
+        <p>Entre com o e-mail que o administrador cadastrou.</p>
+      </div>
+
+      <div id="authMessage" class="auth-alert info">Verificando sessão…</div>
+
+      <form id="loginForm" style="display:none;gap:14px">
+        <div class="field">
+          <label for="loginEmail">E-mail autorizado</label>
+          <div class="input-icon-wrap">
+            <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>
+            <input id="loginEmail" class="input" type="email" required autocomplete="email" placeholder="seuemail@gmail.com" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="loginPass">Senha</label>
+          <div class="pass-wrap">
+            <input id="loginPass" class="input" type="password" required autocomplete="current-password" placeholder="Digite sua senha" />
+            <button type="button" class="pass-toggle" id="btnToggleLoginPass" title="Mostrar ou ocultar senha" aria-label="Mostrar ou ocultar senha">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <label class="switch-row small">
+          <input type="checkbox" id="loginRemember" checked />
+          Manter conectado neste dispositivo
+        </label>
+
+        <button type="submit" id="btnLoginSubmit" class="btn btn-accent" style="width:100%;padding:11px">
+          Entrar
+          <svg class="ico" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </button>
+      </form>
+
+      <div class="auth-foot">
+        Logins e permissões são gerenciados pelo administrador na aba <strong>Usuarios</strong> da Planilha Google.
+      </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       APLICAÇÃO PRINCIPAL
+  ==================================================================== -->
+  <div id="appShell" style="display:none">
+<header class="app-header">
+      <div class="header-inner">
+        <div class="brand" id="brandHome" title="Voltar ao início">
+          <div class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></div>
+          <div>
+            <div class="brand-title app-nome">Primo</div>
+            <div class="brand-sub">Provas e questões</div>
+          </div>
+        </div>
+
+        <nav class="tabs" id="mainNav" aria-label="Navegação principal">
+<button type="button" class="tab-btn " data-tab="inicio"><svg class="ico" viewBox="0 0 24 24"><path d="m3 10.5 9-7.5 9 7.5"/><path d="M5 9v11h5v-6h4v6h5V9"/></svg>Início</button>
+<button type="button" class="tab-btn " data-tab="simulados"><svg class="ico" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.700-.900l-.800-1.200A2 2 0 0 0 7.900 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>Simulados</button>
+<button type="button" class="tab-btn " data-tab="banco"><svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>Questões <span class="tab-badge" id="badgeBank">0</span></button>
+<button type="button" class="tab-btn " data-tab="importar" data-role="editor"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Importar <span class="tab-badge" id="badgeImp" style="display:none">0</span></button>
+<button type="button" class="tab-btn sec" data-tab="listas"><svg class="ico" viewBox="0 0 24 24"><path d="M9 6h12"/><path d="M9 12h12"/><path d="M9 18h12"/><path d="M4 6h.01"/><path d="M4 12h.01"/><path d="M4 18h.01"/></svg>Listas</button>
+<button type="button" class="tab-btn sec" data-tab="turmas" data-role="editor"><svg class="ico" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.500 20c0-3.600 2.900-6 6.500-6s6.500 2.400 6.500 6"/><path d="M16 4.900a3.400 3.400 0 0 1 0 6.200"/><path d="M18 14.500c2.100.8 3.500 2.700 3.500 5.500"/></svg>Turmas</button>
+<button type="button" class="tab-btn sec" data-tab="resultados" data-role="editor"><svg class="ico" viewBox="0 0 24 24"><path d="M4 20V4"/><path d="M4 20h16"/><path d="M9 16v-5"/><path d="M13.5 16V7"/><path d="M18 16v-3"/></svg>Resultados</button>
+<button type="button" class="tab-btn sec" data-tab="config" data-role="admin"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h10"/><path d="M18 7h2"/><circle cx="16" cy="7" r="2"/><path d="M4 17h2"/><path d="M10 17h10"/><circle cx="8" cy="17" r="2"/></svg>Ajustes</button>
+<button type="button" class="tab-btn" id="btnMore" data-act="toggleMore" aria-expanded="false"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>Mais</button>
+        </nav>
+
+        <div class="header-actions">
+          <span id="engineStatusChip" class="engine-pill ok">PDF.js pronto</span>
+          <button type="button" class="user-pill" id="btnMyAccount" title="Minha conta e senha">
+            <span class="user-avatar" id="userAvatar">U</span>
+            <span id="userLabel">Usuário</span>
+          </button>
+          <button type="button" class="btn btn-icon btn-soft" id="btnTheme" title="Alternar tema claro/escuro" aria-label="Alternar tema">
+            <svg id="themeIcon" class="ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div id="examDock" role="status"><span></span><button type="button" class="btn btn-accent btn-sm" data-act="switchTab" data-s0="simulado">Ver simulado</button></div>
+    <main class="container">
+      <div id="topo"><button type="button" class="busca-b" data-act="busca" aria-label="Buscar em tudo"><svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Buscar questões, simulados, turmas ou telas</span><kbd>Ctrl K</kbd></button><button type="button" id="impPill" data-act="impVer"></button></div>
+      <div id="subBox"><nav class="subnav" data-g="simulados" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="simulados" data-t="simulados">Meus simulados</button><button type="button" data-act="switchTab" data-s0="simulado" data-t="simulado">Montar <span class="tab-badge" id="badgeExam">0</span></button><button type="button" data-act="switchTab" data-s0="cartoes" data-t="cartoes">Cartões-resposta</button></nav><nav class="subnav" data-g="banco" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="banco" data-t="banco">Banco</button><button type="button" data-act="switchTab" data-s0="completar" data-t="completar" data-role="editor">Completar</button><button type="button" data-act="switchTab" data-s0="solucoes" data-t="solucoes">Soluções</button><button type="button" data-act="switchTab" data-s0="revisor" data-t="revisor" data-role="editor">Revisor</button></nav><nav class="subnav" data-g="importar" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="importar" data-t="importar">Enviar PDF <span class="tab-badge" id="badgeQueue">0</span></button><button type="button" data-act="recTipo" data-s0="q" data-t="recortes">Figuras das questões <span class="tab-badge" id="badgeRec" style="display:none">0</span></button><button type="button" data-act="recTipo" data-s0="sol" data-t="recortes-sol">Figuras das soluções <span class="tab-badge" id="badgeRecSol" style="display:none">0</span></button></nav><nav class="subnav" data-g="config" aria-label="Partes desta tela"><button type="button" data-act="switchTab" data-s0="config" data-t="config">Ajustes</button><button type="button" data-act="switchTab" data-s0="usuarios" data-t="usuarios">Usuários</button></nav></div>
+      <section id="view-simulados" class="view">
+        <div class="section-head"><div><h1 class="section-title">Meus simulados</h1></div><div class="section-actions"><input class="input sim-busca" type="search" placeholder="Buscar simulado" aria-label="Buscar simulado" data-live="simBusca"><button type="button" class="btn btn-accent" data-act="simNovo">Novo simulado</button></div></div>
+        <div id="simsBox"></div>
+      </section>
+      <section id="view-solucoes" class="view">
+        <div class="section-head"><div><h1 class="section-title">Soluções</h1><p class="section-sub">Cada número é uma questão. Os coloridos já têm solução; clique para ver ou escrever.</p></div></div>
+        <div id="solBox"></div>
+      </section>
+      <section id="view-inicio" class="view active">
+        <div class="section-head"><div><h1 class="section-title" id="homeHi">Olá</h1><p class="section-sub" id="homeSub">Carregando seu banco de questões…</p></div>
+          <div class="section-actions"><button type="button" class="btn" data-role="editor" data-act="switchTab" data-s0="importar">Importar PDF</button></div></div>
+        <div id="homeBox"><div class="skel" style="height:260px"></div><div class="skel"></div></div>
+      </section>
+
+      <!-- ===============================================================
+           1. ABA: IMPORTAR PDF (ADMIN & PROFESSOR)
+      ================================================================ -->
+      <section id="view-importar" class="view">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Importar provas, gabaritos ou listas</h1>
+            <p class="section-sub">O app separa questões, soluções e gabaritos e recorta as figuras. Os ajustes de recorte ficam nas abas ao lado.</p>
+          </div>
+          <div class="section-actions">
+            <button type="button" class="btn btn-sm" id="btnOpenDriveImport">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.7-.9l-.8-1.2A2 2 0 0 0 7.9 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+              Importar backup do Drive
+            </button>
+          </div>
+        </div>
+
+        <div id="aiModeBanner" class="mode-banner warn"></div>
+
+        <div class="card">
+          <div class="dropzone" id="drop">
+            <div class="dropzone-icon">
+              <svg class="ico ico-xl" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M12 18v-6"/><path d="m9 15 3-3 3 3"/></svg>
+            </div>
+            <strong style="font-size:17.5px;letter-spacing:-0.015em">Arraste seus PDFs ou imagens aqui</strong>
+            <span class="mut small" style="max-width:44ch">Pode enviar a prova, as soluções e o gabarito juntos. O app identifica cada um.</span>
+            <div class="format-pills">
+              <span>PDF</span><span>PNG</span><span>JPG</span><span>WEBP</span>
+            </div>
+            <label class="btn btn-accent" style="cursor:pointer;margin-top:8px">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              Escolher arquivos do computador
+              <input id="iFile" type="file" accept="application/pdf,image/png,image/jpeg,image/webp" multiple hidden />
+            </label>
+          </div>
+
+          <details class="imp-op"><summary>Opções: tipo, ano, fase, nível e leitura</summary><div class="imp-op-c">
+          <div class="import-step-label">
+            
+            <span>Informações do material que você vai enviar</span>
+          </div>
+
+          <div class="grid-form">
+            <div class="field">
+              <label for="iTipo">Tipo</label>
+              <select id="iTipo" class="select">
+                <option value="prova">Prova / Caderno</option>
+                <option value="banco">Banco de questões (com ou sem soluções)</option>
+                <option value="solucoes">Soluções de uma prova</option>
+                <option value="gabarito">Gabarito</option>
+                <option value="lista">Lista de exercícios</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iFonte">Fonte / Olimpíada</label>
+              <input id="iFonte" class="input" type="text" value="OBMEP" placeholder="OBMEP, ENEM..." />
+            </div>
+            <div class="field">
+              <label for="iAno">Ano</label>
+              <input id="iAno" class="input" type="number" min="1950" max="2035" placeholder="Automático" />
+            </div>
+            <div class="field">
+              <label for="iFase">Fase</label>
+              <select id="iFase" class="select">
+                <option value="1">Fase 1</option>
+                <option value="2">Fase 2</option>
+                <option value="Única">Única</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iNivel">Nível</label>
+              <select id="iNivel" class="select">
+                <option value="1">Nível 1</option>
+                <option value="2">Nível 2</option>
+                <option value="3">Nível 3</option>
+                <option value="Geral">Geral</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="iPags">Páginas (opcional)</label>
+              <input id="iPags" class="input" type="text" placeholder="Ex: 2-10" />
+            </div>
+            <div class="field">
+              <label for="iTier">Precisão IA</label>
+              <select id="iTier" class="select">
+                <option value="fast">Rápido (Flash)</option>
+                <option value="pro">Preciso (Pro)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="import-step-label" style="margin-top:20px"><span>Como importar</span><span class="chip" id="impPerfHint" style="margin-left:auto">Pool: 2 págs/vez</span></div>
+          <div class="opt-grid">
+            <div class="opt-card">
+              <div class="opt-h"><span class="opt-i"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M17.5 19H7a5 5 0 1 1 1-9.9A6 6 0 0 1 19.6 11 4 4 0 0 1 17.5 19Z"/></svg></span><b>Onde processar</b></div>
+              <label class="switch-row"><input type="checkbox" id="optBackground" checked /> O que precisar de IA, ler no servidor (pode fechar o app)</label>
+              <p class="opt-t">Provas digitais são lidas aqui mesmo, em segundos. Só as páginas difíceis vão para a IA. O servidor exige a chave do Gemini e PDF de até 25 MB.</p>
+            </div>
+            <div class="opt-card">
+              <div class="opt-h"><span class="opt-i"><svg class="ico ico-sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span><b>Leitura</b></div>
+              <label class="switch-row"><input type="checkbox" id="optSemIa" checked /> Ler sem IA tudo o que der (PDF digital)</label>
+              <label class="switch-row"><input type="checkbox" id="optAutoIdent" checked /> Identificar o arquivo (tipo, ano, fase, nível)</label>
+              <label class="switch-row"><input type="checkbox" id="optSkipBlank" checked /> Pular folhas em branco</label>
+            </div>
+            <div class="opt-card">
+              <div class="opt-h"><span class="opt-i"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></svg></span><b>Qualidade</b></div>
+              <label class="switch-row"><input type="checkbox" id="optSkipDup" checked /> Pular questões repetidas e completar solução, gabarito e figura</label>
+              <label class="switch-row"><input type="checkbox" id="optUpdate" /> Atualizar o texto das que já existem (reimportação)</label>
+              <label class="switch-row"><input type="checkbox" id="optSolRec" checked /> Soluções: recortar do PDF, sem IA</label>
+              <label class="switch-row"><input type="checkbox" id="optSolTrocar" checked /> Trocar as soluções que já estão salvas</label>
+              <label class="switch-row"><input type="checkbox" id="optPreviewFirst" /> Conferir as páginas antes da IA (importação local)</label>
+            </div>
+          </div>
+          </div></details>
+        </div>
+
+        <div class="import-step-label" style="margin:22px 4px 10px"><span>Andamento</span><span class="tiny mut" id="impSub"></span><button type="button" class="btn btn-sm" id="btnClearDoneJobs" style="margin-left:auto;display:none">Limpar lista</button></div>
+        <div id="serverImports" class="card" style="display:none;padding:16px;margin-bottom:14px"></div>
+        <div id="impQueue" class="queue-list"></div>
+      </section>
+
+      <!-- ===============================================================
+           2. ABA: BANCO DE QUESTÕES
+      ================================================================ -->
+      <section id="view-recortes" class="view">
+        <div class="section-head"><div><h1 class="section-title" id="recTit">Figuras das questões</h1><p class="section-sub" id="recSub"></p></div>
+          <div class="section-actions" style="min-width:min(300px,100%)"><input id="recSearch" class="input" type="search" placeholder="Buscar por número, texto ou arquivo" aria-label="Buscar questão" /></div></div>
+        <div class="card" style="padding:16px"><div id="recBox"></div></div>
+        <input type="file" id="recFile" accept="application/pdf" style="display:none" />
+      </section>
+
+      <section id="view-banco" class="view">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Banco de questões</h1>
+            <p class="section-sub">Busque, revise e escolha as questões. <span class='kbd-tip'>Tecle / para buscar de qualquer tela.</span></p>
+          </div>
+          <div class="section-actions">
+            <details class="menu"><summary class="btn">Ferramentas</summary><div class="menu-list"><button type="button" class="btn" data-role="editor" data-act="switchTab" data-s0="revisor">Revisor automático</button><button type="button" class="btn" data-role="editor" data-act="openTrash">Lixeira (7 dias)</button>
+            <button type="button" class="btn" id="btnClassifySubjects" data-role="editor">
+              <svg class="ico" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8L4.3 10.7l5.8 1.9L12 18.4l1.9-5.8 5.8-1.9-5.8-1.9Z"/></svg>
+              Classificar assuntos
+            </button><button type="button" class="btn btn-soft" id="btnRefreshBank">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              Atualizar
+            </button></div></details>
+            <button type="button" class="btn btn-accent" id="btnNewQuestion" data-role="editor">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              Nova questão
+            </button>
+          </div>
+        </div>
+
+        <div id="latexNote" class="mode-banner" style="display:none"></div>
+        <div id="twinNote" class="mode-banner" style="display:none"></div>
+        <!-- Cartões de resumo clicáveis para filtrar em 1 clique -->
+        <div class="stats-grid">
+          <button type="button" class="stat-card active" id="statAll" title="Mostrar todas as questões">
+            <span class="icon-badge"><svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span>
+            <div>
+              <div class="stat-value" id="statTotalVal">0</div>
+              <div class="stat-label">Total no banco</div>
+            </div>
+          </button>
+          <button type="button" class="stat-card" id="statOk" title="Filtrar aprovadas">
+            <span class="icon-badge ok"><svg class="ico" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg></span>
+            <div>
+              <div class="stat-value" id="statOkVal">0</div>
+              <div class="stat-label">Aprovadas</div>
+            </div>
+          </button>
+          <button type="button" class="stat-card" id="statRev" title="Filtrar a revisar">
+            <span class="icon-badge warn"><svg class="ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></span>
+            <div>
+              <div class="stat-value" id="statRevVal">0</div>
+              <div class="stat-label">A revisar</div>
+            </div>
+          </button>
+          <button type="button" class="stat-card" id="statExam" title="Ir para o simulado">
+            <span class="icon-badge accent"><svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg></span>
+            <div>
+              <div class="stat-value" id="statExamVal">0</div>
+              <div class="stat-label">No simulado</div>
+            </div>
+          </button>
+        </div>
+
+        <div class="filters-card">
+          <div class="filters-bar" id="filtersBar">
+            <div class="input-icon-wrap">
+              <svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="fSearch" class="input" type="search" aria-label="Buscar questões" placeholder="Buscar por texto, número ou assunto" />
+            </div>
+            <select id="fFonte" class="select" aria-label="Fonte"><option value="">Fonte</option></select>
+            <select id="fAno" class="select" aria-label="Ano"><option value="">Ano</option></select>
+            <select id="fNivel" class="select" aria-label="Nível">
+              <option value="">Nível</option>
+              <option value="1">Nível 1</option>
+              <option value="2">Nível 2</option>
+              <option value="3">Nível 3</option>
+              <option value="Geral">Geral</option>
+            <option value="multi">Em mais de um nível</option></select>
+            <select id="fAssunto" class="select" aria-label="Assunto"><option value="">Assunto</option></select>
+            <select id="fStatus" class="select" aria-label="Situação">
+              <option value="">Situação</option>
+              <option value="revisar">A revisar</option>
+              <option value="ok">Aprovada</option>
+              <option value="glifos">Com alerta ▯</option>
+              <option value="comsol">Com solução</option>
+              <option value="semsol">Sem solução</option>
+              <option value="semgab">Objetiva sem gabarito</option>
+            </select>
+            <select id="fTipo" class="select" aria-label="Tipo"><option value="">Tipo</option><option value="objetiva">Objetivas</option><option value="discursiva">Discursivas</option></select>
+            <select id="fDif" class="select" aria-label="Dificuldade medida"><option value="">Dificuldade</option><option value="facil">Fácil (70% ou mais acertam)</option><option value="media">Média</option><option value="dificil">Difícil (menos de 35%)</option><option value="-">Ainda não medida</option></select>
+            <select id="fFig" class="select" aria-label="Figura"><option value="">Figura</option><option value="com">Com figura</option><option value="sem">Sem figura</option><option value="pend">Figura pendente</option></select>
+          </div>
+
+          <div class="bank-toolbar">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+              <span class="small mut" id="bankCountLabel"><strong>0</strong> questões</span>
+              <button type="button" class="btn btn-xs btn-filters" data-act="toggleFilters">Mais filtros</button>
+              <button type="button" class="btn btn-xs btn-soft" id="btnResetFilters" style="display:none">Limpar filtros</button>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn btn-sm" id="btnAddFilteredToExam">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                Adicionar filtradas ao simulado
+              </button>
+              <details class="menu" data-role="editor"><summary class="btn btn-sm">Mais ações</summary><div class="menu-list"><button type="button" class="btn btn-sm" id="btnLatex" data-role="editor" data-act="convertLatex" title="Reescreve frações, raízes e potências antigas para aparecerem como fórmula">Converter fórmulas em LaTeX</button>
+              <button type="button" class="btn btn-sm" id="btnApproveFiltered" data-role="editor">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></svg>
+                Aprovar todas as filtradas
+              </button>
+              <button type="button" class="btn btn-sm btn-danger" id="btnDeleteFiltered" data-role="editor">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/></svg>
+                Excluir todas as filtradas
+              </button></div></details>
+            </div>
+          </div>
+        </div>
+
+        <div id="bankList" class="q-list"></div>
+        <div id="bankPager"></div>
+      </section>
+
+      <!-- ===============================================================
+           3. ABA: MONTAR SIMULADO & EXPORTAÇÕES
+      ================================================================ -->
+      <section id="view-simulado" class="view">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Montar simulado</h1>
+            <p class="section-sub">Clique numa questão da folha para editar, trocar ou mudar a figura. <span id="simStatus" class="sim-st" role="status"></span></p>
+          </div>
+          <div class="section-actions">
+            <button type="button" class="btn btn-soft only-small" data-act="goPreview">Ver prévia</button>
+            <button type="button" class="btn btn-soft" data-act="aulaSim">Projetar</button>
+            <button type="button" class="btn btn-soft" id="btnExportTxt">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M8 13h8"/><path d="M8 17h6"/></svg>
+              TXT
+            </button>
+            <button type="button" class="btn" id="btnExportWord">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+              Word (.docx)
+            </button>
+            <button type="button" class="btn btn-accent" id="btnPrintExam">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              Gerar PDF
+            </button>
+          </div>
+        </div>
+
+        <div class="exam-layout">
+          <aside class="exam-controls">
+            <div id="edBox"></div>
+            <div class="card sim-tit"><div class="field"><label for="eTitulo">Nome do simulado</label><input id="eTitulo" class="input" type="text" value="Simulado de Matemática" /></div>
+              <label class="switch-row small"><input type="checkbox" id="eShareCloud" /> Mostrar para os outros professores</label></div>
+            <!-- Ordem das questões -->
+            <div class="card" style="display:grid;gap:12px;padding:18px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                <strong style="font-size:13.5px">Questões selecionadas (<span id="examSelCount">0</span>)</strong>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <select class="select" style="width:auto;padding:4px 8px;font-size:12px" aria-label="Ordenar questões" id="eSort"><option value="">Ordenar por…</option><option value="nivel">Nível</option><option value="ano">Ano</option><option value="dificuldade">Dificuldade (fase, nível, nº)</option><option value="tipo">Objetivas primeiro, discursivas depois</option></select>
+                  <button type="button" class="btn btn-xs btn-soft" id="btnShuffleExam" title="Embaralhar ordem">
+                    <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M16 3h5v5"/><path d="M4 20 21 3"/><path d="M21 16v5h-5"/><path d="m15 15 6 6"/><path d="m4 4 5 5"/></svg>
+                    Embaralhar
+                  </button>
+                  <button type="button" class="btn btn-xs btn-danger" id="btnClearExam">Limpar</button>
+                </div>
+              </div>
+              <div id="examSelList" class="exam-sel-list"></div>
+            </div>
+
+            <details class="card" style="padding:18px"><summary><strong style="font-size:13.5px">Montar automaticamente</strong></summary><div class="fold">
+              <div class="grid-form" style="grid-template-columns:1fr 1fr">
+                <div class="field"><label for="aNivel">Nível</label><select id="aNivel" class="select"><option value="1">Nível 1</option><option value="2">Nível 2</option><option value="3">Nível 3</option><option value="">Todos</option></select></div>
+                <div class="field"><label for="aKind">Formato</label><select id="aKind" class="select" data-change="autoKind" data-s0="@value"><option value="1">1ª fase</option><option value="2">2ª fase</option><option value="livre">Livre</option></select></div>
+                <div class="field"><label for="aQtd">Quantidade</label><input id="aQtd" class="input" type="number" min="1" max="100" value="20" /></div>
+                <div class="field"><label for="aAssunto">Assunto</label><select id="aAssunto" class="select"><option value="">Variados</option></select></div>
+              </div>
+              <fieldset style="border:0;padding:0;margin:0"><legend class="small" style="padding:0 0 6px">Dificuldade medida nas suas turmas (opcional)</legend><div class="dif-pick"><label>Fáceis<input id="aFacil" class="input" type="number" min="0" max="50"></label><label>Médias<input id="aMedia" class="input" type="number" min="0" max="50"></label><label>Difíceis<input id="aDificil" class="input" type="number" min="0" max="50"></label></div></fieldset>
+              <label class="switch-row small"><input type="checkbox" id="aEvitar" checked /> Evitar questões de simulados salvos</label>
+              <button type="button" class="btn btn-accent" data-act="autoExam">Montar</button></div></details>
+            <div hidden><button type="button" id="btnSaveExamCloud"></button><select id="savedExamsSelect"><option value=""></option></select><button type="button" id="btnLoadExamCloud"></button><button type="button" id="btnDelExamCloud"></button></div>
+            <!-- Cabeçalho da prova -->
+            <details class="card" style="padding:18px"><summary><strong style="font-size:13.5px">Cabeçalho e formato</strong></summary><div class="fold">
+              <div class="field"><label for="eEscola">Escola / Turma</label><input id="eEscola" class="input" type="text" value="Escola / Turma Preparatória" /></div>
+              <div class="field">
+                <label for="eModel">Modelo de diagramação</label>
+                <select id="eModel" class="select">
+                  <option value="obmep" selected>Modelo OBMEP — padrão de olimpíada</option>
+                  <option value="livre">Modelo livre — escola / avaliação</option>
+                </select>
+                <div class="tiny mut">O tipo de cada questão é identificado automaticamente: com alternativas, objetiva; sem alternativas, discursiva.</div>
+              </div>
+              <div class="grid-form" style="grid-template-columns:1fr 1fr">
+                <div class="field"><label for="eData">Data</label><input id="eData" class="input" type="text" /></div>
+                <div class="field">
+                  <label for="eCols">Colunas</label>
+                  <select id="eCols" class="select"><option value="1">1 coluna</option><option value="2" selected>2 colunas</option></select>
+                </div>
+              </div>
+              <div class="grid-form" style="grid-template-columns:1fr 1fr 1fr">
+                <div class="field"><label for="eNivelCor">Cor da folha</label>
+                  <select id="eNivelCor" class="select"><option value="auto" selected>Pelo nível das questões</option><option value="1">Nível 1 · amarelo</option><option value="2">Nível 2 · rosa</option><option value="3">Nível 3 · azul</option><option value="0">Sem cor (branca)</option></select></div>
+                <div class="field"><label for="eFase">Fase</label>
+                  <select id="eFase" class="select"><option value="auto" selected>Automática</option><option value="1">1ª Fase</option><option value="2">2ª Fase</option></select></div>
+                <div class="field"><label for="eDur">Duração</label><input id="eDur" class="input" type="text" placeholder="Padrão" /></div>
+              </div>
+              <div class="field"><label for="eInstr">Instruções (opcional)</label><textarea id="eInstr" class="textarea" style="min-height:66px" placeholder="Em branco: usa as instruções padrão do modelo (uma por linha, se quiser trocar)."></textarea></div>
+              <div style="display:grid;gap:9px;padding-top:4px;border-top:1px solid var(--line)">
+                <label class="switch-row small"><input type="checkbox" id="eShowSource" checked /> Mostrar origem (ex: OBMEP 2016)</label>
+                <label class="switch-row small"><input type="checkbox" id="eShowSpace" /> Incluir espaço para cálculo</label>
+                <label class="switch-row small"><input type="checkbox" id="eIncludeKey" checked /> Incluir página de gabarito</label>
+                <label class="switch-row small"><input type="checkbox" id="eIncludeSol" /> Incluir soluções das questões</label>
+              </div>
+            </div></details>
+
+          </aside>
+
+          <div>
+            <div class="tiny mut" id="examPagesInfo" style="margin:0 4px 8px;text-align:right"></div>
+            <div class="exam-desk"><div id="examPreview" class="exam-sheet"></div></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           4. ABA: USUÁRIOS E LOGINS (SOMENTE ADMIN)
+      ================================================================ -->
+      <!-- ===============================================================
+           3b. ABA: CARTÕES-RESPOSTA E MÁSCARA DE CORREÇÃO
+      ================================================================ -->
+      <section id="view-cartoes" class="view">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Cartões-resposta</h1>
+            <p class="section-sub">Imprima um cartão por aluno e corrija por foto, pelo celular. As questões e o gabarito vêm do simulado montado ou são informados à mão.</p>
+          </div>
+          <div class="section-actions">
+            <button type="button" class="btn btn-soft only-small" data-act="goPreview">Ver prévia</button>
+            <button type="button" class="btn" data-act="corrOpen"><svg class="ico" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>Corrigir por foto</button>
+            <button type="button" class="btn" id="btnMaskPdf">
+              <svg class="ico" viewBox="0 0 24 24"><path d="m20 6-11 11-5-5"/></svg>
+              Máscara (PDF)
+            </button>
+            <button type="button" class="btn btn-accent" id="btnCardsPdf">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+              Cartões (PDF)
+            </button>
+          </div>
+        </div>
+
+        <div class="exam-layout">
+          <aside class="exam-controls">
+            <div class="card" style="display:grid;gap:12px;padding:18px">
+              <div class="card-title-row">
+                <span class="icon-badge info" style="width:28px;height:28px;border-radius:8px"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></span>
+                <strong style="font-size:13.5px">Quem recebe os cartões</strong>
+              </div>
+              <div class="field">
+                <label for="cModo">Modo</label>
+                <select id="cModo" class="select">
+                  <option value="turma">Por turma (um cartão por aluno, com nome)</option>
+                  <option value="avulso">Avulsos (em branco ou com lista de nomes)</option>
+                </select>
+              </div>
+
+              <div id="cPanelTurma" style="display:grid;gap:8px">
+                <div class="field">
+                  <label for="cTurma">Turma</label>
+                  <select id="cTurma" class="select"><option value="">Escolher turma…</option></select>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap" data-role="editor">
+                  <button type="button" class="btn btn-xs" id="btnNovaTurma">Nova turma</button>
+                  <button type="button" class="btn btn-xs btn-soft" id="btnEditTurma">Editar alunos</button>
+                  <button type="button" class="btn btn-xs btn-soft" data-act="switchTab" data-s0="turmas">Ver turmas</button>
+                </div>
+                <div class="field"><label for="cReserva">Cartões de reserva (em branco)</label><input id="cReserva" class="input" type="number" min="0" max="40" value="2" /></div>
+              </div>
+
+              <div id="cPanelAvulso" style="display:none;gap:8px">
+                <div class="grid-form" style="grid-template-columns:1fr 1fr">
+                  <div class="field"><label for="cAvulsoQtd">Quantidade (em branco)</label><input id="cAvulsoQtd" class="input" type="number" min="1" max="200" value="10" /></div>
+                  <div class="field"><label for="cAvulsoTurma">Turma (opcional)</label><input id="cAvulsoTurma" class="input" type="text" placeholder="Ex.: 9º A" /></div>
+                </div>
+                <div class="field">
+                  <label for="cAvulsoNomes">Nomes (opcional, um por linha)</label>
+                  <textarea id="cAvulsoNomes" class="textarea" style="min-height:70px" placeholder="Se preencher, gera um cartão por nome.&#10;Use matrícula;nome se quiser a matrícula."></textarea>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="display:grid;gap:12px;padding:18px">
+              <div class="card-title-row">
+                <span class="icon-badge accent" style="width:28px;height:28px;border-radius:8px"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="m9 15 2 2 4-4"/></svg></span>
+                <strong style="font-size:13.5px">Questões e gabarito</strong>
+              </div>
+              <div class="field">
+                <label for="cFonte">Origem</label>
+                <select id="cFonte" class="select">
+                  <option value="simulado">Simulado montado (aba Simulado)</option>
+                  <option value="manual">Manual (informar nº e gabarito)</option>
+                </select>
+                <div class="tiny mut" id="cFonteInfo"></div>
+              </div>
+              <div id="cPanelManual" style="display:none;gap:8px">
+                <div class="field"><label for="cNQ">Número de questões (até 100)</label><input id="cNQ" class="input" type="number" min="1" max="100" value="20" /></div>
+                <div class="field">
+                  <label for="cGab">Gabarito (opcional)</label>
+                  <textarea id="cGab" class="textarea" style="min-height:60px" placeholder="Ex.: ABCDEABCDE… ou 1-A 2-C 3-B"></textarea>
+                </div>
+              </div>
+              <div class="field">
+                <label for="cNAlt">Alternativas por questão</label>
+                <select id="cNAlt" class="select"><option value="5">5 (A–E)</option><option value="4">4 (A–D)</option></select>
+              </div>
+            </div>
+
+            <div class="card" style="display:grid;gap:12px;padding:18px">
+              <div class="card-title-row">
+                <span class="icon-badge" style="width:28px;height:28px;border-radius:8px"><svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4Z"/></svg></span>
+                <strong style="font-size:13.5px">Cabeçalho e formato</strong>
+              </div>
+              <div class="field"><label for="cEscola">Escola</label><input id="cEscola" class="input" type="text" placeholder="Usa o nome da aba Simulado se vazio" /></div>
+              <div class="field"><label for="cTitulo">Título da avaliação</label><input id="cTitulo" class="input" type="text" placeholder="Usa o título da aba Simulado se vazio" /></div>
+              <div class="grid-form" style="grid-template-columns:1fr 1fr">
+                <div class="field"><label for="cData">Data</label><input id="cData" class="input" type="text" placeholder="Usa a data do Simulado" /></div>
+                <div class="field">
+                  <label for="cPorFolha">Cartões por folha</label>
+                  <select id="cPorFolha" class="select"><option value="auto">Automático</option><option value="1">1 (página inteira)</option><option value="2">2 (meia folha)</option></select>
+                </div>
+              </div>
+              <div class="grid-form" style="grid-template-columns:1fr 1fr">
+                <div class="field"><label for="cEstilo">Modelo do cartão</label>
+                  <select id="cEstilo" class="select"><option value="obmep" selected>OBMEP (colorido)</option><option value="simples">Simples (preto e branco)</option></select></div>
+                <div class="field"><label for="cNivel">Cor / nível</label>
+                  <select id="cNivel" class="select"><option value="auto" selected>Pelo simulado</option><option value="1">Nível 1 · amarelo</option><option value="2">Nível 2 · rosa</option><option value="3">Nível 3 · azul</option><option value="0">Sem cor</option></select></div>
+              </div>
+              <label class="switch-row small"><input type="checkbox" id="cMarks" checked /> Marcas de alinhamento nos cantos</label>
+              <div class="field">
+                <label for="cMaskMode">Estilo da máscara</label>
+                <select id="cMaskMode" class="select">
+                  <option value="furo">Cobrir erradas (só a correta fica aberta)</option>
+                  <option value="anel">Marcar a correta (círculo vermelho)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="cPrevMode">Pré-visualizar</label>
+                <select id="cPrevMode" class="select"><option value="card">Cartões</option><option value="mask">Máscara de correção</option></select>
+              </div>
+              <div class="tiny mut" id="cardsSummary"></div>
+            </div>
+          </aside>
+
+          <div class="exam-desk">
+            <div id="cardsPreview" class="cards-preview"></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="view-completar" class="view">
+        <div class="section-head"><div><h1 class="section-title">Completar o banco</h1><p class="section-sub">Veja o que falta em cada prova. Clique numa bolha para abrir a questão.</p></div>
+          <div class="section-actions"><button type="button" class="btn btn-accent" data-act="cpEnviar">Enviar PDFs</button></div></div>
+        <div id="cpBox"></div>
+      </section>
+      <section id="view-turmas" class="view">
+        <div class="section-head"><div><h1 class="section-title">Turmas</h1><p class="section-sub">Cada pessoa vê só as próprias turmas e as que alguém dividiu com ela.</p></div>
+          <div class="section-actions"><button type="button" class="btn" data-act="turmaImport">Trazer de uma planilha</button><button type="button" class="btn btn-accent" data-act="turmaNova">Criar turma</button></div></div>
+        <div id="turmasBox"></div>
+      </section>
+      <section id="view-resultados" class="view">
+        <div class="section-head"><div><h1 class="section-title">Resultados</h1><p class="section-sub">Desempenho por turma, aluno e assunto. A 1ª fase conta acertos; a 2ª fase dá a nota. Cada uma tem o seu quadro.</p></div>
+          <div class="section-actions"><button type="button" class="btn btn-accent" id="btnNotas2" data-act="notasOpen" style="display:none">Lançar notas</button></div></div>
+        <div class="seg" id="resFase" role="group" aria-label="Fase"><button type="button" class="seg-btn on" data-act="resFase" data-s0="1">1ª fase</button><button type="button" class="seg-btn" data-act="resFase" data-s0="2">2ª fase</button></div>
+        <div id="resBox"></div>
+      </section>
+      <section id="view-revisor" class="view">
+        <div class="section-head"><div><h1 class="section-title">Revisor automático</h1><p class="section-sub">Confere o banco no servidor, mesmo com o app fechado: tira soluções que entraram como questão e as liga à questão certa, separa itens e alternativas, preenche o que falta e arruma fórmulas. Tudo fica no histórico e pode ser desfeito.</p></div>
+          <div class="section-actions"><button type="button" class="btn btn-soft" data-act="switchTab" data-s0="banco">Voltar ao banco</button></div></div>
+        <div class="seg" id="revVistas" style="justify-self:start;margin-bottom:14px"><button type="button" class="seg-btn on" data-act="revVista" data-s0="questoes">Questões</button><button type="button" class="seg-btn" data-act="revVista" data-s0="solucoes">Soluções</button></div>
+        <div id="confBox" style="display:none;gap:14px"></div>
+        <div id="agBox" style="display:grid;gap:14px"><div class="empty-note">Carregando…</div></div>
+      </section>
+
+      <section id="view-listas" class="view">
+        <div class="section-head"><div><h1 class="section-title">Listas de exercícios</h1><p class="section-sub">Monte listas por assunto ou gerais, com gabarito e soluções no fim. Para entregar aos alunos, desligue as soluções e exporte de novo.</p></div>
+          <div class="section-actions"><button type="button" class="btn btn-soft only-small" data-act="goPreview">Ver prévia</button>
+            <button type="button" class="btn" data-act="listWord">Word (.docx)</button><button type="button" class="btn btn-accent" data-act="listPdf">Gerar PDF</button></div></div>
+        <div class="exam-layout">
+          <aside class="exam-controls">
+            <div class="card" style="display:grid;gap:12px;padding:18px">
+              <strong style="font-size:13.5px">Quais questões</strong>
+              <div class="field"><label>Assuntos (nenhum marcado = todos)</label><div id="lSubjects" class="pick-list"></div></div>
+              <div class="grid-form" style="grid-template-columns:1fr 1fr">
+                <div class="field"><label for="lNivel">Nível</label><select id="lNivel" class="select"><option value="">Todos</option><option value="1">Nível 1</option><option value="2">Nível 2</option><option value="3">Nível 3</option><option value="Geral">Geral</option></select></div>
+                <div class="field"><label for="lTipo">Tipo</label><select id="lTipo" class="select"><option value="">Todas</option><option value="objetiva">Objetivas</option><option value="discursiva">Discursivas</option></select></div>
+                <div class="field"><label for="lFonte">Fonte</label><select id="lFonte" class="select"><option value="">Todas</option></select></div>
+                <div class="field"><label for="lQtd">Quantidade</label><input id="lQtd" class="input" type="number" min="1" max="200" value="10" /></div>
+              </div>
+              <label class="switch-row small"><input type="checkbox" id="lOnlySol" /> Só questões com solução cadastrada</label>
+              <button type="button" class="btn btn-accent" data-act="listGenerate">Gerar lista</button>
+              <div class="tiny mut" id="lPool"></div>
+              <button type="button" class="btn btn-sm btn-soft" data-act="listFromExam">Usar as questões do simulado</button>
+            </div>
+            <div class="card" style="display:grid;gap:12px;padding:18px">
+              <strong style="font-size:13.5px">Cabeçalho e formato</strong>
+              <div class="field"><label for="lTitulo">Título</label><input id="lTitulo" class="input" value="Lista de exercícios" /></div>
+              <div class="grid-form" style="grid-template-columns:2fr 1fr"><div class="field"><label for="lEscola">Escola / turma</label><input id="lEscola" class="input" /></div><div class="field"><label for="lData">Data</label><input id="lData" class="input" /></div></div>
+              <div class="field"><label for="lInstr">Orientações (opcional)</label><textarea id="lInstr" class="textarea" style="min-height:54px"></textarea></div>
+              <div class="grid-form" style="grid-template-columns:1fr 1fr">
+                <div class="field"><label for="lOrdem">Ordem</label><select id="lOrdem" class="select"><option value="dificuldade">Dificuldade</option><option value="nivel">Nível</option><option value="ano">Ano</option><option value="tipo">Objetivas primeiro</option><option value="sorteio">Sorteio</option></select></div>
+                <div class="field"><label for="lCols">Colunas</label><select id="lCols" class="select"><option value="2">2 colunas</option><option value="1">1 coluna</option></select></div>
+              </div>
+              <label class="switch-row small"><input type="checkbox" id="lGroup" /> Separar por assunto</label><label class="switch-row small"><input type="checkbox" id="lSource" checked /> Mostrar origem das questões</label><label class="switch-row small"><input type="checkbox" id="lName" checked /> Campo para nome e turma</label><label class="switch-row small"><input type="checkbox" id="lSpace" /> Espaço para responder</label><label class="switch-row small"><input type="checkbox" id="lKey" checked /> Gabarito no fim</label><label class="switch-row small"><input type="checkbox" id="lSol" checked /> Soluções no fim (versão do professor)</label>
+            </div>
+            <div class="card" style="display:grid;gap:10px;padding:18px">
+              <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><strong style="font-size:13.5px">Questões da lista (<span id="lSelCount">0</span>)</strong><button type="button" class="btn btn-xs btn-soft" data-act="listToExam">Enviar ao simulado</button></div>
+              <div class="tiny" style="color:var(--warn)" id="lWarn"></div>
+              <div id="lSelList" class="exam-sel-list"></div>
+            </div>
+          </aside>
+          <div><div class="tiny mut" id="listPagesInfo" style="margin:0 4px 8px;text-align:right"></div><div class="exam-desk"><div id="listPreview" class="exam-sheet"></div></div></div>
+        </div>
+      </section>
+
+      <section id="view-usuarios" class="view">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Usuários e permissões</h1>
+            <p class="section-sub">Gerencie quem pode entrar, importar provas ou apenas consultar o acervo direto na aba <strong>Usuarios</strong> da planilha.</p>
+          </div>
+          <div class="section-actions">
+            <a id="linkOpenSheet" class="btn btn-soft" target="_blank" rel="noopener noreferrer">
+              Abrir Planilha Google
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>
+            </a>
+            <button type="button" class="btn btn-accent" id="btnNewUser">
+              <svg class="ico" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></svg>
+              Novo usuário
+            </button>
+          </div>
+        </div>
+
+        <div class="card" style="padding:18px">
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Usuário</th>
+                  <th>Papel</th>
+                  <th>Status</th>
+                  <th>Senha</th>
+                  <th>Último acesso</th>
+                  <th style="text-align:right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="usersTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:18px;display:grid;gap:14px">
+          <div class="card-head" style="margin-bottom:0">
+            <div class="card-title-row">
+              <span class="icon-badge"><svg class="ico" viewBox="0 0 24 24"><path d="M12 8v4l3 3"/><circle cx="12" cy="12" r="9"/></svg></span>
+              <div>
+                <h2 style="margin:0;font-size:16px;font-weight:800">Atividade recente</h2>
+                <div class="tiny mut">Últimos eventos registrados na planilha</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-sm btn-soft" id="btnRefreshLogs">
+              <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+              Atualizar logs
+            </button>
+          </div>
+          <div id="logsBox" class="small mut">Clique em <strong>Atualizar logs</strong> para consultar as atividades mais recentes.</div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           5. ABA: CONFIGURAÇÕES & BACKUP DRIVE (SOMENTE ADMIN)
+      ================================================================ -->
+      <section id="view-config" class="view">
+        <div class="section-head">
+          <div>
+            <h1 class="section-title">Configurações e backups</h1>
+            <p class="section-sub">IA, leitura dos PDFs e cópias de segurança. A chave da IA fica só no servidor.</p>
+          </div>
+        </div>
+
+        <div class="cfg-grid">
+          <div class="card"><h2 style="margin:0 0 12px">Saúde do app</h2><div id="dgBox"><p class="mut small" style="margin:0 0 12px">Confere os arquivos, a planilha, o Drive, a IA e o backup.</p><button type="button" class="btn btn-accent" data-act="diagnostico">Verificar agora</button></div></div>
+          <!-- Motor IA -->
+          <div class="card" style="display:grid;gap:14px">
+            <div class="card-head" style="margin-bottom:0">
+              <div class="card-title-row">
+                <span class="icon-badge accent"><svg class="ico" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8L4.3 10.7l5.8 1.9L12 18.4l1.9-5.8 5.8-1.9-5.8-1.9Z"/></svg></span>
+                <div>
+                  <h2 style="margin:0;font-size:16px;font-weight:800">IA no servidor</h2>
+                  <div class="tiny mut">Extração automática e classificação</div>
+                </div>
+              </div>
+              <span class="chip" id="cfgAiBadge">Manual</span>
+            </div>
+
+            <div class="field">
+              <label for="cfgProvider">Provedor</label>
+              <select id="cfgProvider" class="select">
+                <option value="manual">Manual / Offline</option>
+                <option value="gemini">Google Gemini API</option>
+                <option value="openai">OpenAI API</option>
+                <option value="custom">Compatível OpenAI (OpenRouter, etc.)</option>
+              </select>
+            </div>
+
+            <div class="field" id="cfgBaseUrlWrap" style="display:none">
+              <label for="cfgBaseUrl">URL Base da API</label>
+              <input id="cfgBaseUrl" class="input" type="url" placeholder="https://openrouter.ai/api/v1" />
+            </div>
+
+            <div class="field" id="cfgKeyWrap" style="display:none">
+              <label for="cfgApiKey">Chave de API (deixe vazio para manter a atual)</label>
+              <input id="cfgApiKey" class="input" type="password" placeholder="Cole nova chave para salvar ou trocar" autocomplete="off" />
+              <div class="tiny mut" id="cfgKeyStatus">Nenhuma chave salva</div>
+            </div>
+
+            <div class="grid-form" id="cfgModelsWrap" style="display:none;grid-template-columns:1fr 1fr">
+              <div class="field">
+                <label for="cfgModelFast">Ler páginas</label>
+                <select id="cfgModelFast" class="select"><option value="">Obtenha os modelos disponíveis</option></select>
+              </div>
+              <div class="field">
+                <label for="cfgModelPro">Páginas difíceis</label>
+                <select id="cfgModelPro" class="select"><option value="">Obtenha os modelos disponíveis</option></select>
+              </div>
+            </div>
+            <div id="cfgSplitWrap" style="display:grid;gap:12px">
+              <div class="field"><label for="cfgModelTexto">Revisão, assuntos e fórmulas</label><select id="cfgModelTexto" class="select"></select></div>
+              <label class="switch-row"><input type="checkbox" id="cfgParalelo" checked /> Dividir as páginas entre Gemini e Gemma ao mesmo tempo</label>
+              <details class="ai-rest"><summary class="small">Modelo secundário (OpenRouter, Groq…)</summary><div class="fold" style="padding-top:8px">
+                <p class="small mut" style="grid-column:1/-1;margin:0">Preencher o endereço: <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P2" data-s1="https://openrouter.ai/api/v1">OpenRouter</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P2" data-s1="https://integrate.api.nvidia.com/v1">NVIDIA</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P2" data-s1="https://api.groq.com/openai/v1">Groq (só texto)</button></p>
+                <div class="field"><label for="cfgP2Url">Endereço da API (compatível com OpenAI)</label><input id="cfgP2Url" class="input" type="url" placeholder="https://api.groq.com/openai/v1" /></div>
+                <div class="field"><label for="cfgP2Papel">O que ele faz</label><select id="cfgP2Papel" class="select"><option value="revisao">Revisões, assuntos e fórmulas (recomendado)</option><option value="tudo">Revisões e também metade das importações</option><option value="reserva">Só quando o principal falhar</option></select></div><div class="field"><label for="cfgP2Modelos">Modelos que leem imagem, separados por vírgula</label><input id="cfgP2Modelos" class="input" placeholder="nvidia/nemotron-3.5-super-vl:free" /></div><div class="field"><label for="cfgP2Texto">Modelos só de texto (opcional)</label><input id="cfgP2Texto" class="input" placeholder="nvidia/nemotron-3-ultra-550b-a55b:free" /></div>
+                <div class="field"><label for="cfgP2Key">Chave <span id="cfgP2Status" class="mut"></span></label><input id="cfgP2Key" class="input" type="password" autocomplete="off" placeholder="Deixe vazio para manter a atual" /></div></div></details>
+              <details class="ai-rest"><summary class="small">Terceiro provedor (opcional)</summary><div class="fold" style="padding-top:8px">
+                <p class="small mut" style="grid-column:1/-1;margin:0">Preencher o endereço: <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P3" data-s1="https://openrouter.ai/api/v1">OpenRouter</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P3" data-s1="https://integrate.api.nvidia.com/v1">NVIDIA</button> <button type="button" class="btn btn-xs" data-act="provPreset" data-s0="P3" data-s1="https://api.groq.com/openai/v1">Groq (só texto)</button></p>
+                <div class="field"><label for="cfgP3Url">Endereço da API (compatível com OpenAI)</label><input id="cfgP3Url" class="input" type="url" placeholder="https://api.groq.com/openai/v1" /></div>
+                <div class="field"><label for="cfgP3Modelos">Modelos que leem imagem, separados por vírgula</label><input id="cfgP3Modelos" class="input" placeholder="nome do modelo" /></div><div class="field"><label for="cfgP3Texto">Modelos só de texto (opcional)</label><input id="cfgP3Texto" class="input" placeholder="openai/gpt-oss-120b" /></div>
+                <div class="field"><label for="cfgP3Key">Chave <span id="cfgP3Status" class="mut"></span></label><input id="cfgP3Key" class="input" type="password" autocomplete="off" placeholder="Deixe vazio para manter a atual" /></div></div></details>
+            </div>
+            <div class="field" id="cfgReserveWrap" style="display:none">
+              <label for="cfgModelReserve">Modelos reserva (opcional, separados por vírgula)</label>
+              <input id="cfgModelReserve" class="input" type="text" placeholder="Usados quando o principal falha, sai do ar ou atinge o limite" />
+            </div>
+            <div class="tiny mut" id="cfgModelsHelp">Salve o provedor e a chave de API. Depois, obtenha a lista atualizada de modelos para selecionar.</div>
+
+            <div id="cfgGeminiHint" class="card-soft tiny mut" style="display:none;line-height:1.5">Em <strong>Automático</strong>, o Gemini Flash-Lite e o Gemma dividem as páginas, o Gemini Flash fica com as difíceis e o Gemma cuida da revisão. Cada um tem a própria cota grátis, com a mesma chave. Se um falhar, o próximo assume.</div>
+
+            <div id="cfgModelsList" class="models-list-box"></div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:4px;border-top:1px solid var(--line)">
+              <button type="button" class="btn btn-accent" id="btnSaveCfg">Salvar no servidor</button>
+              <button type="button" class="btn" id="btnTestAi">Testar IA</button>
+              <button type="button" class="btn btn-soft" id="btnListModels" style="display:none">Listar modelos</button>
+              <button type="button" class="btn btn-danger btn-sm" id="btnClearAiKey">Remover chave</button>
+            </div>
+          </div>
+
+          <div class="card" style="display:grid;gap:12px"><div class="card-head" style="margin:0"><h2 style="margin:0;font-size:16px;font-weight:800">Uso da IA hoje</h2><button type="button" class="btn btn-sm" id="btnAiTestAll" data-act="aiTestAll">Testar todos</button></div><div id="aiUsage"><div class="skel"></div></div></div>
+
+          <div class="card" style="display:grid;gap:14px"><div><h2 style="margin:0;font-size:16px;font-weight:800">Nome e ícone do app</h2><p class="small mut" style="margin:4px 0 0">Aparecem na entrada, no menu e na aba do navegador, para todos.</p></div><div id="idBox"></div></div>
+
+          <!-- Backups Google Drive -->
+          <div class="card" style="display:grid;gap:14px">
+            <div><h2 style="margin:0;font-size:16px;font-weight:800">Backup completo</h2><p class="small mut" style="margin:4px 0 0">Questões, simulados, turmas e resultados, numa cópia no seu Drive. O app faz um sozinho toda semana, quando você entra.</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn btn-accent" id="btnBkNow" data-act="bkNow">Fazer backup agora</button></div>
+            <div id="bkBox"></div>
+            <details><summary class="small" style="cursor:pointer">Só as questões, em arquivo .json</summary><p class="small mut">Leva as figuras dentro do arquivo. Serve para passar o banco para outra conta.</p><div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button type="button" class="btn" id="btnSaveDriveBackup">Gerar .json no Drive</button>
+              <button type="button" class="btn" id="btnDriveBackupOpen">Importar do Drive</button>
+              <label class="btn btn-soft" style="cursor:pointer">
+                <svg class="ico ico-sm" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+                Enviar .json local
+                <input id="inpImportLocalJson" type="file" accept="application/json" hidden />
+              </label>
+            </div></details>
+          </div>
+          <div class="card" style="display:grid;gap:12px"><div><h2 style="margin:0;font-size:16px;font-weight:800">Recomeçar o banco</h2><p class="small mut" style="margin:4px 0 0">Apaga as questões e começa um banco novo. O app guarda um backup completo antes.</p></div><button type="button" class="btn btn-danger" data-act="resetOpen" style="justify-self:start">Recomeçar o banco</button></div>
+          <!-- Motor PDF.js -->
+          <details class="card">
+            <summary><div class="card-title-row">
+              <span class="icon-badge info"><svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M9 15h6"/></svg></span>
+              <div>
+                <h2 style="margin:0;font-size:16px;font-weight:800">Leitura dos PDFs (avançado)</h2>
+                <div class="tiny mut">Só mexa aqui se um PDF sair com símbolos trocados</div>
+              </div>
+            </div></summary><div class="fold">
+            <div style="display:grid;gap:10px">
+              <label class="switch-row"><input type="checkbox" id="cfgDisableFontFace" checked /> <span>Corrigir símbolos trocados (▯)</span></label>
+              <label class="switch-row"><input type="checkbox" id="cfgUseSystemFonts" /> <span>Usar as fontes do computador</span></label>
+              <label class="switch-row"><input type="checkbox" id="cfgDiscardBadText" checked /> <span>Descartar texto corrompido automaticamente</span></label>
+              <label class="switch-row"><input type="checkbox" id="cfgAutoDetect" checked /> <span><strong>Detectar figuras automaticamente</strong> — marca cada figura da página para a IA; cada uma vira um arquivo</span></label>
+              <div class="field"><label for="cfgCropScale">Resolução do recorte das figuras</label><select id="cfgCropScale" class="select"><option value="2">2x (mais leve)</option><option value="3">3x (recomendado)</option><option value="4">4x (máxima)</option></select></div>
+            </div>
+
+            <div class="grid-form" style="grid-template-columns:1fr 1fr 1fr">
+              <div class="field"><label for="cfgConcurrency">Páginas por vez</label><select id="cfgConcurrency" class="select"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+              <div class="field"><label for="cfgScaleRead">Nitidez</label><select id="cfgScaleRead" class="select"><option value="1.4">1.4x</option><option value="1.6">1.6x</option><option value="2.0">2.0x</option></select></div>
+              <div class="field"><label for="cfgJpegQ">Qualidade</label><select id="cfgJpegQ" class="select"><option value="0.72">0.72</option><option value="0.82">0.82</option><option value="0.92">0.92</option></select></div>
+            </div>
+            <div class="field"><label for="cfgCmapUrl">Endereço das tabelas de caracteres</label><input id="cfgCmapUrl" class="input" type="text" /></div>
+            <div class="field"><label for="cfgStdFontUrl">Endereço das fontes padrão</label><input id="cfgStdFontUrl" class="input" type="text" /></div>
+          </div></details>
+
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===================================================================
+       MODAL: IMPORTAR BACKUP DO GOOGLE DRIVE
+  ==================================================================== -->
+  <div id="modalDriveBackup" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Importar backup JSON do Google Drive</h3>
+        <button type="button" class="btn btn-sm btn-soft" data-close-modal="modalDriveBackup">Fechar</button>
+      </div>
+      <div class="modal-body">
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          <input id="driveUrlInput" class="input" style="flex:1;min-width:220px" type="text" placeholder="Cole o link ou ID do arquivo JSON no Drive (opcional)" />
+          <button type="button" class="btn btn-accent" id="btnImportByUrl">Importar</button>
+        </div>
+        <label class="switch-row small">
+          <input type="checkbox" id="chkSkipDuplicates" checked />
+          Pular questões duplicadas (mesmo ID ou mesma fonte/ano/nível/enunciado)
+        </label>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <strong class="small">Arquivos .json encontrados no seu Drive</strong>
+          <button type="button" class="btn btn-xs btn-soft" id="btnReloadDriveList">Atualizar lista</button>
+        </div>
+        <div id="driveFilesList" class="drive-list"><div class="small mut">Carregando…</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL: EDITAR / CRIAR QUESTÃO
+  ==================================================================== -->
+  <div id="modalQuestion" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal">
+      <div class="modal-head">
+        <h3 id="mqTitle">Editar questão</h3>
+        <button type="button" class="btn btn-sm btn-soft" data-close-modal="modalQuestion">Fechar</button>
+      </div>
+      <form id="formQuestion" class="modal-body">
+        <input type="hidden" id="mqId" />
+        <div class="grid-form">
+          <div class="field"><label for="mqFonte">Fonte</label><input id="mqFonte" class="input" type="text" required /></div>
+          <div class="field"><label for="mqAno">Ano</label><input id="mqAno" class="input" type="number" /></div>
+          <div class="field"><label for="mqFase">Fase</label><input id="mqFase" class="input" type="text" /></div>
+          <div class="field"><label for="mqNivel">Nível</label><input id="mqNivel" class="input" type="text" /></div>
+          <div class="field"><label for="mqNumero">Número</label><input id="mqNumero" class="input" type="text" /></div>
+          <div class="field">
+            <label for="mqGabarito">Gabarito</label>
+            <select id="mqGabarito" class="select">
+              <option value="">Sem gabarito</option>
+              <option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option><option value="E">E</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-form" style="grid-template-columns:2fr 1fr">
+          <div class="field"><label for="mqAssunto">Assunto</label><input id="mqAssunto" class="input" type="text" placeholder="Ex: Geometria plana" /></div>
+          <div class="field">
+            <label for="mqStatus">Status</label>
+            <select id="mqStatus" class="select"><option value="ok">Aprovada</option><option value="revisar">A revisar</option></select>
+          </div>
+        </div>
+        <div class="field"><label for="mqTitulo">Título interno (opcional — não aparece na prova)</label><input id="mqTitulo" class="input" type="text" placeholder="Ex.: Dobrando papéis" /></div>
+        <div class="field">
+          <label for="mqEnunciado">Enunciado (fórmulas entre cifrões: $\frac{1}{2}$, $\sqrt{3}$, $x^2$)</label>
+          <textarea id="mqEnunciado" class="textarea" style="min-height:115px"></textarea>
+          <div><button type="button" class="btn btn-xs btn-soft" id="mqBtnSplit">Separar itens ou alternativas do enunciado</button></div>
+          <div id="mqPreview" class="card-soft small" style="white-space:pre-wrap;display:none"></div>
+        </div>
+        <div style="display:grid;gap:8px">
+          <label class="tiny mut" style="font-weight:700;text-transform:uppercase;letter-spacing:0.05em">Alternativas (deixe em branco se for discursiva)</label>
+          <div class="alt-edit-row"><span class="alt-edit-badge">A</span><input id="mqAltA" class="input" type="text" /></div>
+          <div class="alt-edit-row"><span class="alt-edit-badge">B</span><input id="mqAltB" class="input" type="text" /></div>
+          <div class="alt-edit-row"><span class="alt-edit-badge">C</span><input id="mqAltC" class="input" type="text" /></div>
+          <div class="alt-edit-row"><span class="alt-edit-badge">D</span><input id="mqAltD" class="input" type="text" /></div>
+          <div class="alt-edit-row"><span class="alt-edit-badge">E</span><input id="mqAltE" class="input" type="text" /></div>
+        </div>
+        <div class="grid-form" style="grid-template-columns:1fr 2fr">
+          <div class="field">
+            <label for="mqTipo">Tipo</label>
+            <select id="mqTipo" class="select"><option value="objetiva">Objetiva (A–E)</option><option value="discursiva">Discursiva (com itens)</option></select>
+          </div>
+          <div class="field">
+            <label for="mqItens">Itens da discursiva — um por linha</label>
+            <textarea id="mqItens" class="textarea" style="min-height:70px" placeholder="a) Quantos…&#10;b) Explique por que…"></textarea>
+          </div>
+        </div>
+        <div class="field">
+          <label for="mqSolucao">Solução (opcional)</label>
+          <textarea id="mqSolucao" class="textarea" style="min-height:100px" placeholder="Resolução completa da questão. Figuras da solução: adicione abaixo com o papel “Solução”."></textarea>
+        </div>
+        <div class="field">
+          <label>Figuras — cada uma é salva como um arquivo separado no Drive</label>
+          <div id="mqFigList" class="fig-edit-list"></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <label class="btn btn-sm" style="cursor:pointer">Enviar imagem(ns) <input id="mqFigFile" type="file" accept="image/*" multiple hidden /></label>
+            <button type="button" class="btn btn-sm btn-soft" id="mqBtnCropPage">Recortar da página</button>
+          </div>
+        </div>
+      </form>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-soft" data-close-modal="modalQuestion">Cancelar</button>
+        <button type="submit" form="formQuestion" id="btnSaveQuestionSubmit" class="btn btn-accent">Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL: CRIAR / EDITAR USUÁRIO (ADMIN)
+  ==================================================================== -->
+  <div id="modalUser" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal narrow">
+      <div class="modal-head">
+        <h3 id="muTitle">Novo usuário</h3>
+        <button type="button" class="btn btn-sm btn-soft" data-close-modal="modalUser">Fechar</button>
+      </div>
+      <form id="formUser" class="modal-body">
+        <div class="field"><label for="muEmail">E-mail</label><input id="muEmail" class="input" type="email" required placeholder="professor@escola.com" /></div>
+        <div class="field"><label for="muNome">Nome</label><input id="muNome" class="input" type="text" placeholder="Nome de exibição" /></div>
+        <div class="grid-form" style="grid-template-columns:1fr 1fr">
+          <div class="field">
+            <label for="muPapel">Papel</label>
+            <select id="muPapel" class="select">
+              <option value="professor">Professor (edita e importa)</option>
+              <option value="leitor">Leitor / Aluno (consulta/simulado)</option>
+              <option value="admin">Administrador (total)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="muAtivo">Status</label>
+            <select id="muAtivo" class="select"><option value="1">Ativo</option><option value="0">Pausado / Bloqueado</option></select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="muSenha">Senha (mín. 6 caracteres)</label>
+          <input id="muSenha" class="input" type="password" placeholder="Obrigatória para contas externas @gmail" autocomplete="new-password" />
+          <div class="tiny mut" id="muSenhaHint">Ao editar, deixe em branco para manter a senha atual.</div>
+        </div>
+      </form>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-soft" data-close-modal="modalUser">Cancelar</button>
+        <button type="submit" form="formUser" class="btn btn-accent">Salvar usuário</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL: MINHA CONTA (TROCAR SENHA / SAIR)
+  ==================================================================== -->
+  <!-- ===================================================================
+       MODAL: CRIAR / EDITAR TURMA
+  ==================================================================== -->
+  <div id="modalTurma" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal narrow">
+      <div class="modal-head">
+        <h3 id="mtTitle">Nova turma</h3>
+        <button type="button" class="btn btn-sm btn-soft" data-close-modal="modalTurma">Fechar</button>
+      </div>
+      <form id="formTurma" class="modal-body">
+        <input type="hidden" id="tId" />
+        <div class="field"><label for="tNome">Nome da turma</label><input id="tNome" class="input" type="text" required maxlength="60" placeholder="Ex.: 9º A — Matemática" /></div>
+        <div class="field">
+          <label for="tAlunos">Alunos (um por linha)</label>
+          <textarea id="tAlunos" class="textarea" style="min-height:220px" placeholder="Ana Souza&#10;123;Bruno Lima"></textarea>
+          <div class="tiny mut">Para incluir a matrícula, use <code>matrícula;nome</code>. Máximo de 150 alunos por turma.</div>
+          <div class="tiny mut" id="tCount">0 aluno(s)</div>
+        </div>
+      </form>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-soft" data-close-modal="modalTurma">Cancelar</button>
+        <button type="submit" form="formTurma" class="btn btn-accent">Salvar turma</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalAccount" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal narrow">
+      <div class="modal-head">
+        <h3>Minha conta</h3>
+        <button type="button" class="btn btn-sm btn-soft" data-close-modal="modalAccount">Fechar</button>
+      </div>
+      <div class="modal-body">
+        <div id="accInfo" class="card-soft small" style="display:flex;align-items:center;gap:12px"></div>
+        <form id="formMyPassword" style="display:grid;gap:12px">
+          <strong class="small">Definir ou alterar minha senha</strong>
+          <div class="field"><label for="myPassCur">Senha atual (se já tiver)</label><input id="myPassCur" class="input" type="password" /></div>
+          <div class="field"><label for="myPassNew">Nova senha (mín. 6 caracteres)</label><input id="myPassNew" class="input" type="password" required minlength="6" /></div>
+          <button type="submit" class="btn btn-primary btn-sm" style="justify-self:start">Atualizar senha</button>
+        </form>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between">
+        <button type="button" class="btn btn-danger" id="btnLogout">Sair da conta</button>
+        <button type="button" class="btn btn-soft" data-close-modal="modalAccount">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL: RECORTAR FIGURA / INSPECIONAR PÁGINA
+  ==================================================================== -->
+  <div id="modalLista" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="listaT"><div class="modal">
+      <div class="modal-head"><h3 id="listaT"></h3><button type="button" class="btn btn-sm btn-soft" data-close-modal="modalLista">Fechar</button></div><div class="modal-body" id="listaBox"></div><div class="modal-foot" id="listaFoot"></div></div></div>
+  <div id="modalNotas" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="ntT"><div class="modal wide">
+      <div class="modal-head"><h3 id="ntT">Notas da 2ª fase</h3><button type="button" class="btn btn-sm btn-soft" data-close-modal="modalNotas">Fechar</button></div>
+      <div class="modal-body" style="display:grid;gap:14px"><div class="grid-form" style="grid-template-columns:2fr 1fr"><div class="field"><label for="ntTit">Prova</label><input id="ntTit" class="input" data-change="ntTit" data-s0="@value"></div><div class="field"><label for="ntTur">Turma</label><select id="ntTur" class="select" data-change="ntTur" data-s0="@value"></select></div></div>
+        <p class="small mut" style="margin:0">Digite os pontos de cada item. Enter desce para o próximo aluno. Deixe em branco quem faltou.</p><div id="ntBox"></div></div>
+      <div class="modal-foot"><button type="button" class="btn btn-accent" id="ntSave" data-act="ntSave">Salvar notas</button></div></div></div>
+
+  
+<div id="modalCorr" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="corrT">
+    <div class="modal wide">
+      <div class="modal-head"><div><h3 id="corrT">Corrigir cartões por foto</h3><div class="tiny mut" id="corrSub"></div></div><button type="button" class="btn btn-sm btn-soft" data-close-modal="modalCorr">Fechar</button></div>
+      <div class="modal-body" style="display:grid;gap:14px">
+        <div class="corr-in"><label class="btn btn-accent" style="cursor:pointer">Escolher fotos ou PDF<input id="corrFile" type="file" accept="image/*,application/pdf" multiple hidden></label><label class="btn only-touch-in" style="cursor:pointer">Tirar foto<input id="corrCam" type="file" accept="image/*" capture="environment" hidden></label><span class="small mut" id="corrMsg" role="status">Fotografe de cima, com os 4 quadradinhos pretos dos cantos aparecendo. Dá para mandar a turma inteira de uma vez.</span></div>
+        <div id="corrBox" style="display:grid;gap:12px"></div>
+      </div>
+      <div class="modal-foot" id="corrFoot" style="display:none"><button type="button" class="btn" data-act="corrCsv">Baixar planilha (CSV)</button><button type="button" class="btn btn-accent" data-act="corrSave">Salvar resultados</button></div>
+    </div>
+  </div>
+
+  <!-- ==== estúdio ==== -->
+  
+<div id="modalCrop" class="modal-backdrop st-back" role="dialog" aria-modal="true" aria-labelledby="mcTitle">
+    <div class="studio">
+      <header class="st-head">
+        <button type="button" class="btn btn-sm btn-soft" id="stPrevQ" data-act="stStep" data-j0="-1" aria-label="Questão anterior">‹</button>
+        <div class="st-ttl"><h3 id="mcTitle">Recortar figuras</h3><div class="tiny mut" id="mcSub"></div></div>
+        <button type="button" class="btn btn-sm btn-soft" id="stNextQ" data-act="stStep" data-j0="1" aria-label="Próxima questão">›</button>
+        <button type="button" class="btn btn-sm btn-soft" data-act="stClose" style="margin-left:auto">Fechar</button>
+      </header>
+      <section class="st-page" aria-label="Página original">
+        <div class="st-nav">
+          <button type="button" class="btn btn-xs btn-soft" id="stPrevPg" data-act="stGo" data-j0="-1" aria-label="Página anterior">‹</button><span id="stPg" class="tiny">Página</span><button type="button" class="btn btn-xs btn-soft" id="stNextPg" data-act="stGo" data-j0="1" aria-label="Próxima página">›</button>
+          <span class="st-gap"></span>
+          <button type="button" class="btn btn-xs btn-soft" data-act="cropZoom" data-j0="-1" aria-label="Diminuir">−</button><button type="button" class="btn btn-xs btn-soft" id="cropZoomLbl" title="Voltar para a questão" data-act="cropZoom" data-j0="0">100%</button><button type="button" class="btn btn-xs btn-soft" data-act="cropZoom" data-j0="1" aria-label="Aumentar">+</button>
+          <button type="button" class="btn btn-xs btn-soft st-wide" data-act="stFull">Página inteira</button>
+          <button type="button" class="btn btn-xs btn-soft st-wide" data-act="cropRotate" data-j0="90">Girar</button>
+          <button type="button" class="btn btn-xs btn-soft st-wide" id="stOther" data-act="stOther">Outro PDF</button>
+        </div>
+        <div class="crop-scroll" id="cropScroll" tabindex="-1"><div class="crop-stage" id="cropStage"><img id="cropImg" alt="Página da prova" draggable="false" /><div id="stLayer"></div></div></div>
+        <div id="stTools" class="st-tools"></div>
+        <div id="stBusy" class="st-busy"><span>Abrindo a página…</span></div>
+      </section>
+      <aside class="st-side" aria-label="A questão com as figuras">
+        <div class="seg st-parte" id="stParte" aria-label="Que figuras recortar"></div>
+        <div class="st-sheet" id="stSheet"></div>
+        <footer class="st-foot"><button type="button" class="btn btn-sm btn-soft" id="stUndo" data-act="stUndo">Desfazer</button><span id="stStatus" class="st-status" role="status"></span>
+          <button type="button" class="btn btn-sm" id="btnCropDown" data-act="stDownload">Baixar</button><button type="button" class="btn btn-accent" id="btnCropApply" data-act="stDone">Está certo</button></footer>
+      </aside>
+      <div id="stGhost"></div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL: LIGHTBOX PARA AMPLIAR FIGURA
+  ==================================================================== -->
+  <div id="modalLightbox" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal" style="max-width:780px">
+      <div class="modal-head">
+        <h3 id="lbTitle">Figura da questão</h3>
+        <button type="button" class="btn btn-sm btn-soft" data-close-modal="modalLightbox">Fechar</button>
+      </div>
+      <div class="modal-body" style="background:#fff;text-align:center;padding:24px">
+        <img id="lbImg" alt="Figura ampliada" style="max-width:100%;max-height:70vh;object-fit:contain;margin:0 auto;display:block;border-radius:6px" />
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================
+       MODAL: CONFIRMAÇÃO (SEM confirm() NATIVO)
+  ==================================================================== -->
+  <div id="filaPill" role="status"></div>
+  <div id="aula" role="dialog" aria-modal="true" aria-label="Modo aula"></div>
+  <div id="modalBusca" class="modal-backdrop" role="dialog" aria-modal="true" aria-label="Busca geral"><div class="bs"><input id="bsCampo" type="text" autocomplete="off" spellcheck="false" placeholder="O que você procura?" aria-label="O que você procura?" data-live="buscaDigita" /><div class="bs-l" id="bsLista" role="listbox"></div></div></div>
+  <div id="modalTeclas" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="tcT"><div class="modal"><div class="modal-head"><h3 id="tcT">Atalhos do teclado</h3><button type="button" class="btn btn-sm btn-soft" data-close-modal="modalTeclas">Fechar</button></div><div class="modal-body" style="display:grid;gap:18px"><dl class="tecl"><dt><kbd>Ctrl</kbd><kbd>K</kbd></dt><dd>Buscar em tudo</dd><dt><kbd>/</kbd></dt><dd>Buscar no banco</dd><dt><kbd>?</kbd></dt><dd>Esta lista</dd></dl><div><h4 style="margin:0 0 10px">No banco</h4><dl class="tecl"><dt><kbd>↑</kbd><kbd>↓</kbd></dt><dd>Questão anterior ou próxima</dd><dt><kbd>A</kbd></dt><dd>Pôr ou tirar do simulado</dd><dt><kbd>E</kbd></dt><dd>Editar</dd><dt><kbd>S</kbd></dt><dd>Ver a solução</dd><dt><kbd>P</kbd></dt><dd>Projetar</dd></dl></div><div><h4 style="margin:0 0 10px">No modo aula</h4><dl class="tecl"><dt><kbd>←</kbd><kbd>→</kbd></dt><dd>Trocar de questão</dd><dt><kbd>G</kbd></dt><dd>Mostrar o gabarito</dd><dt><kbd>S</kbd></dt><dd>Mostrar a solução</dd><dt><kbd>R</kbd></dt><dd>Riscar por cima</dd><dt><kbd>T</kbd></dt><dd>Tempo</dd><dt><kbd>+</kbd><kbd>−</kbd></dt><dd>Tamanho da letra</dd><dt><kbd>Esc</kbd></dt><dd>Sair</dd></dl></div></div></div></div>
+  <div id="modalConfirm" class="modal-backdrop" role="alertdialog" aria-modal="true">
+    <div class="modal narrow">
+      <div class="modal-head"><h3 id="cfTitle">Confirmar</h3></div>
+      <div class="modal-body"><p id="cfMessage" style="margin:0;color:var(--ink-2);white-space:pre-line"></p></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-soft" id="cfCancel">Cancelar</button>
+        <button type="button" class="btn btn-accent" id="cfOk">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PDF QUANDO O NAVEGADOR BLOQUEIA A JANELA -->
+  <div id="modalPdf" class="modal-backdrop" role="dialog" aria-modal="true"><div class="modal narrow">
+    <div class="modal-head"><h3>O navegador bloqueou a janela do PDF</h3><button type="button" class="btn btn-sm btn-soft" data-close-modal="modalPdf">Fechar</button></div>
+    <div class="modal-body"><p class="small" style="margin:0">Isso é comum quando o app está dentro do Google Sites. O documento já está pronto; escolha como abrir:</p>
+      <button type="button" class="btn btn-accent" data-act="pdfHere">Imprimir ou salvar em PDF aqui</button>
+      <button type="button" class="btn" data-act="pdfFile">Baixar arquivo para imprimir</button>
+      <p class="tiny mut" style="margin:0">Ou permita pop-ups para este site e clique em Gerar PDF de novo.</p></div></div></div>
+
+  <div id="modalTexto" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="mtTitle"><form class="modal narrow" id="mtForm"><div class="modal-head"><h3 id="mtTitle"></h3></div><div class="modal-body"><div class="field"><label for="mtInput" id="mtLabel"></label><input id="mtInput" class="input" maxlength="80" autocomplete="off" /></div><div id="mtOps" class="mt-ops"></div></div><div class="modal-foot"><button type="button" class="btn btn-soft" data-x>Cancelar</button><button type="submit" class="btn btn-accent">Pronto</button></div></form></div>
+  <div id="modalSolucao" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="solVTitle"><div class="modal sol-m"><div class="modal-head"><h3 id="solVTitle">Solução</h3><button type="button" class="btn btn-sm btn-soft" data-close-modal="modalSolucao">Fechar</button></div><div class="modal-body" id="solVBody"></div></div></div>
+
+  <div id="toastStack" class="toast-stack" aria-live="polite"></div>
