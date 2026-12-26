@@ -1,4 +1,12 @@
-PRIMO (antes, Central de Simulados) - versão 12.2 (Google Apps Script)
+PRIMO (antes, Central de Simulados) - versão 12.3 (Google Apps Script)
+
+NOVO NA 12.3 (de quem já está na 12.2: Codigo, AppCore e PdfFigures; de quem está na 12 ou 12.1, os mesmos três)
+MENOS IA: o Revisor automático arruma textos, fórmulas e assuntos com regras. A IA só recebe as questões em dúvida. Sem cota, as regras continuam trabalhando.
+RELEITURA: quando só parte da página tem dúvida, a IA recebe só aquele pedaço.
+SEGURANÇA: o que você edita durante uma importação não é mais sobrescrito, e dois recortes ao mesmo tempo não se apagam.
+NÚMEROS: se a IA trocar 12 por 21 ao converter uma fórmula, a mudança é recusada.
+GABARITO: "01" e "Q.1" valem o mesmo que "1".
+LIXEIRA: questão com cara de questão não é mais apagada pelo nome do arquivo; fica marcada para revisar.
 
 NOVO NA 12.2 (de quem já está na 12: Codigo, AppCore e PdfFigures)
 LEITURA: questão lida sem IA é sempre salva; a IA só melhora depois. Página com conteúdo que ninguém reconheceu vai para a IA.

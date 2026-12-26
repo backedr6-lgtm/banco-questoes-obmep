@@ -1,4 +1,4 @@
-<script data-primo="12.2">
+<script data-primo="12.3">
     'use strict';
     /* =====================================================================
        4. MOTOR PDF.JS (RENDER VETORIAL SEM QUADRADINHOS ▯)
@@ -1167,7 +1167,8 @@
         if (!figs.length && !lado && /\b(na|da) figura\b|figuras? (abaixo|ao lado|a seguir)|tabuleiro (abaixo|ao lado)|gr[áa]fico (abaixo|ao lado)/i.test(txt)) duvida.push('figura não encontrada');
         const zs = Object.keys(zones).map(Number), z0 = zs[0];
         const area = { x0: c.cols[z0][0] / c.W * 1000, y0: zones[z0].y0 / c.H * 1000, x1: c.cols[z0][1] / c.W * 1000, y1: zones[z0].y1 / c.H * 1000 };
-        return { numero: String(n), titulo: '', tipo: alt ? 'objetiva' : 'discursiva', enunciado, alternativas, itens, gabarito: '', area, figuras, temAlt: Boolean(alt), duvida };
+        const areas = zs.map((z) => ({ x0: c.cols[z][0] / c.W * 1000, y0: zones[z].y0 / c.H * 1000, x1: c.cols[z][1] / c.W * 1000, y1: zones[z].y1 / c.H * 1000 }));
+        return { numero: String(n), titulo: '', tipo: alt ? 'objetiva' : 'discursiva', enunciado, alternativas, itens, gabarito: '', area, areas, figuras, temAlt: Boolean(alt), duvida };
       },
 
       /** Gabarito: pares "1 – C" ou linha de números sobre linha de letras. */
@@ -2700,6 +2701,26 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       return r;
     }
 
+    /** Pedaço da página que contém todas as questões em dúvida, com folga. null = manda a página inteira. */
+    async function pedacoDaPagina(page, qs, images) {
+      const zonas = qs.flatMap((q) => (Array.isArray(q.areas) && q.areas.length ? q.areas : [q.area]).map((a) => Figuras.parseBox(a)));
+      if (!zonas.length || zonas.some((b) => !b || b[2] - b[0] < 60 || b[3] - b[1] < 15)) return null;
+      let b = zonas.reduce((x, y) => Figuras.union(x, y)); b = [b[0] - 20, b[1] - 25, b[2] + 20, b[3] + 25].map((v) => Math.round(Math.max(0, Math.min(1000, v))));
+      const w = b[2] - b[0], h = b[3] - b[1]; if (w * h > 700000) return null; // quase a página toda: não compensa
+      const corta = async (src) => { const i = await Figuras.loadImage(src), W = i.naturalWidth, H = i.naturalHeight, c = document.createElement('canvas'); c.width = Math.round(w / 1000 * W); c.height = Math.round(h / 1000 * H); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(i, -b[0] / 1000 * W, -b[1] / 1000 * H); return c.toDataURL('image/jpeg', 0.85); };
+      const items = (page.items || []).filter((i) => { const x = (i.x + Math.min(i.w, 20) / 2) / page.pageW * 1000, y = (i.y - i.h / 2) / page.pageH * 1000; return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; });
+      const t = textoPagina(items, page.pageW), imgs = []; for (const s of images) imgs.push(await corta(s));
+      return { b, images: imgs, texto: t, page: { ...page, cleanText: t || '' } };
+    }
+    /** Medidas que a IA deu no pedaço → medidas da página inteira. */
+    function pedacoParaPagina(res, b) {
+      const w = b[2] - b[0], h = b[3] - b[1], cv = (v) => { const c = Figuras.parseBox(v); return c ? { x0: b[0] + c[0] / 1000 * w, y0: b[1] + c[1] / 1000 * h, x1: b[0] + c[2] / 1000 * w, y1: b[1] + c[3] / 1000 * h } : undefined; };
+      const figs = (l) => (Array.isArray(l) ? l : []).map((f) => (f && (f.caixa || f.box) ? { ...f, caixa: cv(f.caixa || f.box), box: undefined } : f));
+      const um = (q) => (q && typeof q === 'object' ? { ...q, area: cv(q.area), figuras: figs(q.figuras), figuraBox: undefined } : q);
+      if (Array.isArray(res)) return res.map(um);
+      return res && typeof res === 'object' ? { ...res, questoes: (Array.isArray(res.questoes) ? res.questoes : []).map(um), solucoes: (Array.isArray(res.solucoes) ? res.solucoes : []).map(um) } : res;
+    }
+
     /** Uma página: primeiro as regras; a IA lê só o que elas não garantem. Mesmo formato da resposta da IA. */
     async function readPage(job, page, dataUrl) {
       const m = job.meta; let r = null;
@@ -2721,7 +2742,8 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       const cands = page.candidates || [], images = [dataUrl];
       if (cands.length) images.push(await Figuras.annotate(dataUrl, cands));
       const so = ruins.length && boas.length && !r.continua ? ruins.map((q) => q.numero) : [];
-      const ask = (tarefa) => callServer('apiAiGenerate', state.token, { prompt: promptQuestoes(job, page, cands.length > 0) + (so.length ? `\nTranscreva SOMENTE as questões de número ${so.join(', ')}; as outras já foram lidas.` : ''), images, texto: textoPagina(page.items, page.pageW), tarefa, expectJson: true, cache: m.atualizar ? '' : [job.nome, job.size, page.pageNum, m.tipo, m.nivel, so.join(), tarefa, 'v8'].join('|') });
+      let ped = null; try { ped = so.length ? await pedacoDaPagina(page, ruins, images) : null; } catch (e) { console.warn('Recorte da releitura:', e); }
+      const ask = async (tarefa, inteira) => { const p = inteira ? null : ped, r = await callServer('apiAiGenerate', state.token, { prompt: promptQuestoes(job, p ? p.page : page, cands.length > 0) + (p ? '\nA imagem é só um PEDAÇO da página, com as questões pedidas. As medidas em milésimos valem para este pedaço.' : '') + (so.length ? `\nTranscreva SOMENTE as questões de número ${so.join(', ')}; as outras já foram lidas.` : ''), images: p ? p.images : images, texto: p ? p.texto : textoPagina(page.items, page.pageW), tarefa, expectJson: true, cache: m.atualizar ? '' : [job.nome, job.size, page.pageNum, m.tipo, m.nivel, so.join(), p ? p.b.join() : '', tarefa, 'v9'].join('|') }); return p ? pedacoParaPagina(r, p.b) : r; };
       let res;
       try { res = await ask(m.tier === 'pro' ? 'dificil' : 'ler'); }
       catch (e) { if (semCota(e) && podeServidor(job)) { if (!r?.ok) throw e; job.semCota = true; job.paraServidor.push(page.pageNum); page.noServidor = true; return local(r.questoes); } if (r?.ok) { page.nota = 'Sem IA disponível agora: lida por regras, confira.'; return local(r.questoes); } throw e; }
@@ -2729,7 +2751,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       // resposta fraca (questão faltando, objetiva sem alternativas): segunda leitura com o modelo mais forte
       const fraca = (list) => list.some((q) => String(q?.tipo) === 'objetiva' && Object.values(q.alternativas || {}).filter((v) => String(v || '').trim()).length < 4 && !(q.figuras || []).some((f) => f.papel === 'alternativa')) || (r?.ok && (so.length ? so : r.questoes.map((q) => q.numero)).some((n) => !list.some((q) => String(q?.numero) === n)));
       if (m.tier !== 'pro' && m.tipo !== 'solucoes' && fraca(qs)) {
-        try { const r2 = await ask('dificil'), q2 = Array.isArray(r2?.questoes) ? r2.questoes : []; if (q2.length >= qs.length && !(fraca(q2) && !fraca(qs))) { res = r2; qs = q2; } } catch (e) { console.warn('Segunda leitura:', e); }
+        try { const r2 = await ask('dificil', true), q2 = Array.isArray(r2?.questoes) ? r2.questoes : []; if (q2.length >= qs.length && !(fraca(q2) && !fraca(qs))) { res = r2; qs = q2; } } catch (e) { console.warn('Segunda leitura:', e); }
       }
       { const tp = page.ocr ? '' : textoPagina(page.items, page.pageW); if (tp) qs.forEach((q) => { if (q && numerosEstranhos(q, tp).length) q.conferir = true; }); }
       if (!so.length) return res;
@@ -3200,12 +3222,12 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
         for (const q of pend) {
           const results = [];
           for (let k = 0; k < q.figPendentes.lista.length; k++) {
-            const it = q.figPendentes.lista[k];
+            const it = q.figPendentes.lista[k], alvo = { pagina: it.pagina, caixa: it.caixa, papel: it.papel, ref: it.ref || '' };
             setMsg(`Recortando figuras: ${done + failed}/${total} (pág. ${it.pagina})…`);
             try {
-              if (it.ref && q.figuras.some((f) => f.papel === it.papel && (f.ref || '') === it.ref)) { results.push({ k, skip: true }); done++; continue; }
+              if (it.ref && q.figuras.some((f) => f.papel === it.papel && (f.ref || '') === it.ref)) { results.push({ k, alvo, skip: true }); done++; continue; }
               const box0 = Figuras.parseBox(it.caixa);
-              if (!box0 || it.pagina < 1 || it.pagina > pdf.numPages) { results.push({ k, skip: true }); done++; continue; }
+              if (!box0 || it.pagina < 1 || it.pagina > pdf.numPages) { results.push({ k, alvo, skip: true }); done++; continue; }
               let pg = pages.get(it.pagina);
               if (!pg) {
                 const r = await PdfEngine.renderPage(pdf, it.pagina, Number(state.settings.scaleRead) || 1.6, Number(state.settings.jpegQuality) || 0.82);
@@ -3214,11 +3236,11 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
               }
               if (!pg.hi) { for (const o of pages.values()) o.hi = null; pg.hi = await Caixas.hi(pseudo, { pageNum: it.pagina, cacheKey: `${pseudo.id}_${it.pagina}` }); }
               const hi = pg.hi.canvas;
-              if (Caixas.covers(pg.hi.list, box0)) { results.push({ k, skip: true }); done++; continue; }
+              if (Caixas.covers(pg.hi.list, box0)) { results.push({ k, alvo, skip: true }); done++; continue; }
               const box = Figuras.refine(hi, box0, pg.cands, pg.textRects);
               const cr = Figuras.crop(hi, box, pg.pageCm, pg.textRects, pg.drawn);
               if (!cr) { failed++; continue; }
-              results.push({ k, dataUrl: cr.dataUrl, cm: cr.cm, w: cr.w, h: cr.h, caixa: cr.caixa, auto: !!opts.auto });
+              results.push({ k, alvo, dataUrl: cr.dataUrl, cm: cr.cm, w: cr.w, h: cr.h, caixa: cr.caixa, auto: !!opts.auto });
               done++;
             } catch (e) { failed++; console.warn('Recorte pendente falhou:', e); }
           }

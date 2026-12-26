@@ -1,4 +1,4 @@
-<script data-primo="12.2">
+<script data-primo="12.3">
     'use strict';
     const VERSAO = '11.2';
 
@@ -844,9 +844,10 @@
     async function classifyMissingSubjects() {
       const us = cpUsados(), loc = state.questions.filter((q) => !q.assunto).map((q) => { const a = assuntoLocal(q, us); return a && { id: q.id, assunto: a.a }; }).filter(Boolean);
       if (loc.length) { try { const n = await cpLote(loc, 'Assunto reconhecido pelas palavras do enunciado'); toast(`${plural(n, 'assunto reconhecido', 'assuntos reconhecidos')} sem IA.`, 'ok'); renderBank(); } catch (e) { toast(e.message, 'err'); return; } }
-      if (!state.settings.aiConfigured) { toast('IA não configurada no servidor.', 'warn'); return; }
       const targets = state.questions.filter((q) => !q.assunto || !q.assunto.trim());
-      if (!targets.length) { toast('Todas as questões já têm assunto!', 'ok'); return; }
+      if (!targets.length) { if (!loc.length) toast('Todas as questões já têm assunto!', 'ok'); return; }
+      if (!state.settings.aiConfigured) { toast(`${plural(targets.length, 'questão ficou', 'questões ficaram')} em dúvida. Configure a IA em Ajustes ou escolha o assunto à mão.`, 'warn', 6000); return; }
+      const usados = cpUsados(), nomes = [...new Set([...[...usados.values()].sort((a, b) => b.c - a.c).slice(0, 40).map((x) => x.nome), ...ASSUNTO_REGRAS.map((r) => assuntoCanonico(r.nomes[0], usados))])];
       const btn = document.getElementById('btnClassifySubjects');
       const origHtml = btn.innerHTML;
       btn.disabled = true; btn.textContent = `Classificando (${targets.length})…`;
@@ -855,9 +856,9 @@
         for (let i = 0; i < targets.length; i += 12) batches.push(targets.slice(i, i + 12));
         let updated = 0;
         for (const batch of batches) {
-          const prompt = `Classifique o assunto escolar de cada questão (2 a 4 palavras). Retorne APENAS JSON: {"itens":[{"id":"...","assunto":"..."}]}\nQuestões:\n${JSON.stringify(batch.map((q) => ({ id: q.id, texto: [q.titulo, q.enunciado, ...(q.itens || []).map((i) => i.texto)].filter(Boolean).join(' ').slice(0, 300) })))}`;
+          const prompt = `Classifique o assunto escolar de cada questão. Escolha da lista, com o nome escrito igual: ${nomes.join('; ')}. Só se nenhum servir, crie um de 2 a 4 palavras. Não use sinônimo de um nome da lista. Retorne APENAS JSON: {"itens":[{"id":"...","assunto":"..."}]}\nQuestões:\n${JSON.stringify(batch.map((q) => ({ id: q.id, texto: [q.titulo, q.enunciado, ...(q.itens || []).map((i) => i.texto)].filter(Boolean).join(' ').slice(0, 300) })))}`;
           const res = await callServer('apiAiGenerate', state.token, { prompt, tarefa: 'texto', expectJson: true });
-          const itens = Array.isArray(res?.itens) ? res.itens : [];
+          const itens = (Array.isArray(res?.itens) ? res.itens : []).filter((it) => it?.id && it.assunto).map((it) => ({ id: it.id, assunto: assuntoCanonico(it.assunto, usados) }));
           if (itens.length) {
             await callServer('apiUpdateSubjectsBatch', state.token, itens);
             itens.forEach((it) => { const q = state.questions.find((x) => x.id === it.id); if (q && it.assunto) { q.assunto = it.assunto; updated++; } });
@@ -1356,6 +1357,13 @@
       return { a: usados?.get(semAcento(nome))?.nome || nome, conf: l[0].s / (l[0].s + l[1].s) };
     }
 
+    /** Nome da lista fechada para um assunto escrito de outro jeito ("Contagem" → o nome que o banco já usa). */
+    function assuntoCanonico(nome, usados) {
+      const n = String(nome || '').trim().slice(0, 60), k = semAcento(n), ja = usados?.get(k); if (!k || ja) return ja ? ja.nome : n;
+      const r = ASSUNTO_REGRAS.find((x) => x.nomes.some((y) => semAcento(y) === k)); if (!r) return n;
+      const u = r.nomes.find((y) => usados?.get(semAcento(y))); return u ? usados.get(semAcento(u)).nome : r.nomes[0];
+    }
+
     /* ---- Texto: espaço que faltou e fórmula sem cifrões ---- */
     const TEX_CMD = 'frac|dfrac|tfrac|sqrt|cdot|times|div|pm|leq|geq|neq|approx|le|ge|ne|pi|alpha|beta|theta|gamma|infty|circ|angle|triangle|overline|widehat|ldots|cdots|dots|left|right|text|mathrm|sum';
     function texSolto(t) {
@@ -1419,8 +1427,8 @@
       if (!Q.length) { box.innerHTML = '<div class="empty-state"><h3>O banco ainda está vazio</h3><p>Envie os PDFs das provas e das soluções. Pode escolher todos de uma vez.</p><button type="button" class="btn btn-accent" data-act="cpEnviar">Escolher PDFs</button></div>'; return; }
       const c = { gab: 0, sol: 0, fig: 0, ass: 0 }; let ok = 0; Q.forEach((q) => { const f = cpFalta(q); if (!f.length) ok++; f.forEach((k) => c[k]++); });
       const tarefa = (k, n, t, d, b) => (n ? `<li><b>${n}</b><div><strong>${t}</strong><p>${d}</p></div><button type="button" class="btn btn-sm" data-act="cpFaz" data-s0="${k}" ${Cp.ocup ? 'disabled' : ''}>${Cp.ocup === k ? 'Fazendo…' : b}</button></li>` : '');
-      const F = Cp.fax, nF = F ? F.lixo + F.ident + F.sol + F.imps : 0;
-      const li = [tarefa('fax', nF, nF === 1 ? 'erro de importação para arrumar' : 'erros de importação para arrumar', F ? [F.lixo && `${plural(F.lixo, 'questão falsa', 'questões falsas')} (texto de solução)`, F.ident && `${plural(F.ident, 'questão', 'questões')} com fase, nível ou ano trocado`, F.sol && `${plural(F.sol, 'solução', 'soluções')} de outra prova`, F.imps && `${plural(F.imps, 'PDF guardado', 'PDFs guardados')} com o tipo errado`].filter(Boolean).join('; ') + '.' : '', 'Arrumar'), tarefa('txt', L.txt.length, L.txt.length === 1 ? 'questão com texto a arrumar' : 'questões com texto a arrumar', 'Espaço que faltou e fórmula que apareceu como código. Nenhuma palavra ou número muda.', 'Arrumar'), tarefa('ass', L.ass.length, L.ass.length === 1 ? 'questão com assunto reconhecido' : 'questões com assunto reconhecido', `Pelas palavras do enunciado.${c.ass > L.ass.length ? ` Outras ${c.ass - L.ass.length} ficaram em dúvida e não são mexidas.` : ''}`, 'Classificar'), tarefa('pdf', L.pdf.length, L.pdf.length === 1 ? 'PDF guardado para reler' : 'PDFs guardados para reler', 'Soluções e gabaritos que você já enviou e que ainda têm resposta para dar.', 'Reler')].join('');
+      const F = Cp.fax, nF = F ? F.lixo + F.ident + F.sol + F.imps + (F.duvida || 0) : 0;
+      const li = [tarefa('fax', nF, nF === 1 ? 'erro de importação para arrumar' : 'erros de importação para arrumar', F ? [F.lixo && `${plural(F.lixo, 'questão falsa', 'questões falsas')} (texto de solução)`, F.ident && `${plural(F.ident, 'questão', 'questões')} com fase, nível ou ano trocado`, F.sol && `${plural(F.sol, 'solução', 'soluções')} de outra prova`, F.imps && `${plural(F.imps, 'PDF guardado', 'PDFs guardados')} com o tipo errado`, F.duvida && `${plural(F.duvida, 'questão', 'questões')} para você conferir`].filter(Boolean).join('; ') + '.' : '', 'Arrumar'), tarefa('txt', L.txt.length, L.txt.length === 1 ? 'questão com texto a arrumar' : 'questões com texto a arrumar', 'Espaço que faltou e fórmula que apareceu como código. Nenhuma palavra ou número muda.', 'Arrumar'), tarefa('ass', L.ass.length, L.ass.length === 1 ? 'questão com assunto reconhecido' : 'questões com assunto reconhecido', `Pelas palavras do enunciado.${c.ass > L.ass.length ? ` Outras ${c.ass - L.ass.length} ficaram em dúvida e não são mexidas.` : ''}`, 'Classificar'), tarefa('pdf', L.pdf.length, L.pdf.length === 1 ? 'PDF guardado para reler' : 'PDFs guardados para reler', 'Soluções e gabaritos que você já enviou e que ainda têm resposta para dar.', 'Reler')].join('');
       const f = { '': () => true, q: (e) => e.falta.q, gab: (e) => e.falta.gab, sol: (e) => e.falta.sol, fig: (e) => e.falta.fig, ok: (e) => e.pronta }, vis = all.filter((e) => f[Cp.f](e) && (!Cp.nv || e.nivel === Cp.nv)), lim = 24 + Cp.mais * 36;
       const chip = (k, t) => `<button type="button" class="seg-btn ${Cp.f === k ? 'on' : ''}" data-act="cpFiltro" data-s0="${k}">${t} <b>${all.filter(f[k]).length}</b></button>`;
       const linha = (e) => { const fl = [e.falta.q && plural(e.falta.q, 'questão', 'questões'), e.falta.gab && plural(e.falta.gab, 'gabarito', 'gabaritos'), e.falta.sol && plural(e.falta.sol, 'solução', 'soluções'), e.falta.fig && plural(e.falta.fig, 'figura', 'figuras')].filter(Boolean);
@@ -1451,7 +1459,7 @@
     ACTIONS.cpFaz = async (k) => {
       if (k === 'fax') {
         const F = Cp.fax, ex = [...F.exemplos.ident, ...F.exemplos.lixo.map((x) => `${x} → lixeira`)].slice(0, 5);
-        if (Cp.ocup || !await askConfirm({ title: 'Arrumar as importações com erro?', message: `O nome do arquivo diz de que prova cada um é. ${F.lixo ? `${plural(F.lixo, 'questão vai', 'questões vão')} para a lixeira por 7 dias. ` : ''}O resto pode ser desfeito no Revisor. Questões que você revisou à mão não mudam.${ex.length ? ` Exemplos: ${ex.join('; ')}.` : ''}`, confirmLabel: 'Arrumar' })) return;
+        if (Cp.ocup || !await askConfirm({ title: 'Arrumar as importações com erro?', message: `O nome do arquivo diz de que prova cada um é. ${F.lixo ? `${plural(F.lixo, 'questão vai', 'questões vão')} para a lixeira por 7 dias. ` : ''}${F.duvida ? `${plural(F.duvida, 'questão fica marcada', 'questões ficam marcadas')} para revisar, sem sair do banco. ` : ''}O resto pode ser desfeito no Revisor. Questões que você revisou à mão não mudam.${ex.length ? ` Exemplos: ${ex.join('; ')}.` : ''}`, confirmLabel: 'Arrumar' })) return;
         Cp.ocup = 'fax'; renderCompletar(); try { await callServer('apiFaxina', state.token, true); Cp.fax = null; Cp.reli.clear(); await refreshQuestionsFromServer(); await loadServerImports(); toast('Importações arrumadas. Agora use "Reler" para trazer as soluções dos PDFs guardados.', 'ok', 8000); } catch (e) { toast(e.message, 'err', 7000); } finally { Cp.ocup = ''; renderCompletar(); cpFaxina(); } return;
       }
       const L = Cp.L; if (Cp.ocup) return; Cp.ocup = k; renderCompletar();

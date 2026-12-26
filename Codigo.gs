@@ -131,9 +131,9 @@ function apiSaveAppId(token, req) {
   return appId_();
 }
 
-const APP_VERSAO = '12.2';
+const APP_VERSAO = '12.3';
 /** Versão esperada de cada arquivo: o que não mudou continua com a marca antiga e não precisa ser trocado. */
-const ARQ_VERSAO = { Index: '11.0', Styles: '12.0', Views: '12.0', AppCore: '12.2', PdfFigures: '12.2', ExamCards: '12.0' };
+const ARQ_VERSAO = { Index: '11.0', Styles: '12.0', Views: '12.0', AppCore: '12.3', PdfFigures: '12.3', ExamCards: '12.0' };
 /** Quais arquivos ainda são de outra versão. Sem marca em nenhum, não acusa nada. */
 function arquivosVersao_(txt) {
   const v = {}, ler = function (n, fn) { try { const m = (txt ? txt[n] : fn()).match(/data-primo="([^"]+)"/); v[n] = m ? m[1] : 'antiga'; } catch (e) { v[n] = 'faltando'; } };
@@ -1035,7 +1035,7 @@ function aiMark_(list) {
       else if (e.httpCode === 404 || e.semSuporte) u.ate = Date.now() + 6 * 3600 * 1000;
       else if (e.httpCode >= 500 && !e.vazia) u.ate = Date.now() + 20000;
     });
-    getScriptProps_().setProperty(PROP_AI_USE, JSON.stringify(use));
+    getScriptProps_().setProperty(PROP_AI_USE, JSON.stringify(use)); return use;
   } catch (e) { Logger.log('Medidor da IA: ' + e.message); } finally { if (got) try { lock.releaseLock(); } catch (e) {} }
 }
 
@@ -1104,8 +1104,8 @@ const p2 = comPdf ? [] : aiExtras_(cfg, 'Modelos'), p2t = comPdf ? [] : aiExtras
   return { lista: chain, dividir: dividir };
 }
 /** Tira da frente quem está sem cota agora e alterna entre os que dividem a tarefa. */
-function aiOrder_(ch, extra) {
-  const use = aiUse_(), now = Date.now();
+function aiOrder_(ch, extra, uso) {
+  const use = uso || aiUse_(), now = Date.now();
   const busy = function (c) { const u = use.m[c.k]; return u ? (u.dia ? 2 : (u.ate || 0) > now ? 1 : 0) : 0; };
   const load = function (c) { return ((extra || {})[c.k] || 0) * 1e15 + ((use.m[c.k] || {}).t || 0); };
   const head = ch.lista.slice(0, ch.dividir).sort(function (a, b) { return load(a) - load(b); });
@@ -1131,7 +1131,7 @@ function aiRequest_(cfg, apiKey, c, prompt, images, expectJson, pdfUri, texto) {
     payload: JSON.stringify(Object.assign({ model: c.k, temperature: 0.1, messages: [{ role: 'user', content: content }] }, /openrouter\.ai/i.test(base) ? { reasoning: { effort: 'low' } } : {}, expectJson && c.p === 1 && cfg.provider === 'openai' ? { response_format: { type: 'json_object' } } : {})) };
 }
 /** Modelo que já recusou imagem: daqui para a frente recebe só texto (vale por 7 dias). */
-function aiSoTexto_(k) { return ((aiUse_().m[k] || {}).img || 0) > Date.now(); }
+function aiSoTexto_(k, uso) { return (((uso || aiUse_()).m[k] || {}).img || 0) > Date.now(); }
 
 /** Texto da resposta, ou erro com os detalhes da cota (limite diário real, tempo de espera). */
 function aiParse_(resp, c) {
@@ -1183,32 +1183,33 @@ function aiAssina_(out, c, x) { if (out && typeof out === 'object' && !Array.isA
 
 function aiGenerateCore_(user, req) {
   // página já lida há pouco (até 6 h): devolve o resultado guardado, sem gastar cota
-  const ck = req && req.cache ? 'ia_' + hashSha256_(String(req.cache)).slice(0, 48) : '';
-  if (ck) { try { const hit = CacheService.getScriptCache().get(ck); if (hit) return JSON.parse(hit); } catch (e) {} }
+  const ck = aiCache_(req), hit = aiCacheGet_(ck); if (hit) return hit;
   const x = aiPrep_(req);
+  let uso = aiUse_(); const marca = function (l) { uso = aiMark_(l) || uso; }; // o medidor fica na memória; só é relido depois de esperar
   let lastErr = null, dormiu = 0; const tipos = { cota: 0, fora: 0, pagina: 0, chave: 0 };
   for (let volta = 0; volta < 2; volta++) {
-    const order = aiOrder_(x.ch);
+    if (volta) uso = aiUse_();
+    const order = aiOrder_(x.ch, null, uso);
     for (let i = 0; i < order.length; i++) {
-      const c = order[i], u = aiUse_().m[c.k] || {};
-      if (u.dia && order.some(function (o) { return !(aiUse_().m[o.k] || {}).dia; })) { tipos.cota++; continue; } // cota do dia acabou
-      if (x.images.length && !x.texto && aiSoTexto_(c.k)) { tipos.chave++; if (!lastErr) lastErr = new Error('os modelos livres agora leem só texto, e esta página é imagem'); continue; } // não lê imagem e não há texto desta página
+      const c = order[i], u = uso.m[c.k] || {};
+      if (u.dia && order.some(function (o) { return !(uso.m[o.k] || {}).dia; })) { tipos.cota++; continue; } // cota do dia acabou
+      if (x.images.length && !x.texto && aiSoTexto_(c.k, uso)) { tipos.chave++; if (!lastErr) lastErr = new Error('os modelos livres agora leem só texto, e esta página é imagem'); continue; } // não lê imagem e não há texto desta página
       try {
         const pede = function () { const r = aiRequest_(x.cfg, x.key, c, x.prompt, x.images, x.json, x.pdf, x.texto); return aiParse_(UrlFetchApp.fetch(r.url, r), c); };
-        let text; try { text = pede(); } catch (e) { if (!e.semImagem || !x.texto) throw e; aiMark_([{ k: c.k, err: e }]); text = pede(); } // recusou a imagem: tenta com o texto
+        let text; try { text = pede(); } catch (e) { if (!e.semImagem || !x.texto) throw e; marca([{ k: c.k, err: e }]); text = pede(); } // recusou a imagem: tenta com o texto
         let out = text; if (x.json) try { out = parseJsonLoose_(text); } catch (e) { e.vazia = true; throw e; } // respondeu, mas não dá para usar
-        aiMark_([{ k: c.k, ok: true }]); aiAssina_(out, c, x);
+        marca([{ k: c.k, ok: true }]); aiAssina_(out, c, x);
         logAction_(user.email, 'AI_CALL', c.k + (c === x.ch.lista[0] ? '' : ' (alternativo)'));
-        if (ck) { try { const js = JSON.stringify(out); if (js.length < 95000) CacheService.getScriptCache().put(ck, js, 21600); } catch (e) {} }
+        aiCachePut_(ck, out);
         return out;
       } catch (e) {
-        lastErr = e; aiMark_([{ k: c.k, err: e }]); tipos[aiMotivo_(e)]++;
+        lastErr = e; marca([{ k: c.k, err: e }]); tipos[aiMotivo_(e)]++;
         if ((e.httpCode === 401 || e.httpCode === 403) && c.p === 1 && !x.cfg.p2Url && !x.cfg.p3Url) { volta = 9; break; } // chave ou permissão: trocar de modelo não resolve
       }
     }
     // todos no limite por minuto: espera o menor prazo e tenta mais uma vez
     if (volta || !lastErr || lastErr.httpCode !== 429 || lastErr.fimDoDia) break;
-    const m = aiUse_().m, waits = x.ch.lista.map(function (c) { return (m[c.k] && !m[c.k].dia && m[c.k].ate) || 0; }).filter(Boolean).map(function (t) { return t - Date.now(); });
+    const m = uso.m, waits = x.ch.lista.map(function (c) { return (m[c.k] && !m[c.k].dia && m[c.k].ate) || 0; }).filter(Boolean).map(function (t) { return t - Date.now(); });
     const w = waits.length ? Math.min.apply(null, waits) : 0; if (w <= 0 || w > 35000 || dormiu) break;
     dormiu = 1; Utilities.sleep(w + 300);
   }
@@ -1218,12 +1219,21 @@ function aiGenerateCore_(user, req) {
 }
 
 /** Vários pedidos ao mesmo tempo, divididos entre os modelos livres. Devolve [{ res } | { erro }] na mesma ordem. */
-function aiGenerateMany_(user, reqs) {
+function aiCache_(req) { return req && req.cache ? 'ia_' + hashSha256_(String(req.cache)).slice(0, 48) : ''; }
+function aiCacheGet_(ck) { if (ck) try { const h = CacheService.getScriptCache().get(ck); if (h) return JSON.parse(h); } catch (e) {} return null; }
+function aiCachePut_(ck, out) { if (ck) try { const js = JSON.stringify(out); if (js.length < 95000) CacheService.getScriptCache().put(ck, js, 21600); } catch (e) {} }
+function aiGenerateMany_(user, todos) {
+  // o que já foi lido há pouco não entra no pedido
+  const prontos = todos.map(function (r) { return aiCacheGet_(aiCache_(r)); });
+  if (prontos.some(Boolean)) { const novos = aiGenerateMany2_(user, todos.filter(function (_, i) { return !prontos[i]; })); return prontos.map(function (p) { return p ? { res: p } : novos.shift(); }); }
+  return aiGenerateMany2_(user, todos);
+}
+function aiGenerateMany2_(user, reqs) {
   if (reqs.length < 2) return reqs.map(function (r) { try { return { res: aiGenerateCore_(user, r) }; } catch (e) { return { erro: e }; } });
-  const load = {}, prep = reqs.map(function (r) { const x = aiPrep_(r), c = aiOrder_(x.ch, load)[0]; load[c.k] = (load[c.k] || 0) + 1; return { x: x, c: c, r: aiRequest_(x.cfg, x.key, c, x.prompt, x.images, x.json, x.pdf, x.texto) }; });
+  const load = {}, uso = aiUse_(), prep = reqs.map(function (r) { const x = aiPrep_(r), c = aiOrder_(x.ch, load, uso)[0]; load[c.k] = (load[c.k] || 0) + 1; return { x: x, c: c, r: aiRequest_(x.cfg, x.key, c, x.prompt, x.images, x.json, x.pdf, x.texto) }; });
   let resp; try { resp = UrlFetchApp.fetchAll(prep.map(function (p) { return p.r; })); } catch (e) { resp = []; }
   const marks = [], out = prep.map(function (p, i) {
-    try { if (!resp[i]) throw new Error('sem resposta'); const t = aiParse_(resp[i], p.c), v = p.x.json ? parseJsonLoose_(t) : t; marks.push({ k: p.c.k, ok: true }); aiAssina_(v, p.c, p.x); return { res: v }; }
+    try { if (!resp[i]) throw new Error('sem resposta'); const t = aiParse_(resp[i], p.c), v = p.x.json ? parseJsonLoose_(t) : t; marks.push({ k: p.c.k, ok: true }); aiAssina_(v, p.c, p.x); aiCachePut_(aiCache_(reqs[i]), v); return { res: v }; }
     catch (e) { marks.push({ k: p.c.k, err: e }); return { erro: e }; }
   });
   aiMark_(marks); logAction_(user.email, 'AI_CALL', prep.map(function (p) { return p.c.k; }).join(', '));
@@ -1919,7 +1929,8 @@ function addQuestionsBatchCore_(user, qList, opts) {
     if (!e.assunto && q.assunto) { e.assunto = q.assunto; patch.changed = true; }
     const melhora = !!(opts && opts.melhora && e.status === 'revisar' && !e.figPendentes && !raw.viaRegras);
     if (opts && (opts.update || melhora) && !twin && e.revisado.indexOf('h:') !== 0 && (q.enunciado || q.itens.length) && textHash_(e) !== textHash_(q)) {
-      patch.before = questionToRow_(e); patch.text = true; patch.changed = true;
+      if (!patch.text) patch.hash = textHash_(e);
+      patch.before = questionToRow_(e); patch.text = true; patch.changed = true; patch.melhora = melhora;
       ['enunciado', 'itens', 'tipo'].forEach(function (k) { e[k] = q[k]; });
       if (q.titulo) e.titulo = q.titulo;
       if (Object.keys(q.alternativas).some(function (k) { return q.alternativas[k]; })) e.alternativas = q.alternativas;
@@ -1933,17 +1944,18 @@ function addQuestionsBatchCore_(user, qList, opts) {
     const noFigs = !e.figuras.length && !(e.figPendentes && e.figPendentes.lista.length);
     if (noFigs) {
       const figs = Array.isArray(raw.figuras) ? raw.figuras : [];
-      if (figs.length) { e.figuras = syncFigures_(e, figs, []); e.figuraFileId = e.figuras.length ? e.figuras[0].fileId : ''; patch.changed = true; }
+      if (figs.length) { e.figuras = syncFigures_(e, figs, []); e.figuraFileId = e.figuras.length ? e.figuras[0].fileId : ''; patch.figs = e.figuras; patch.changed = true; }
       else if (q.figPendentes && q.figPendentes.lista.length && q.importId) {
         e.figPendentes = q.figPendentes; e.importId = q.importId; e.status = 'revisar';
-        patch.pendAdded = q.figPendentes.lista.length; patch.changed = true;
+        patch.pendAdded = q.figPendentes.lista.length; patch.pend = q.figPendentes; patch.changed = true;
       }
     }
     return { isNew: false, q: e, patch: patch };
   });
 
   wakeAgent_();
-  return withLock_(function () {
+  const sobras = []; // figuras enviadas que outra gravação tornou desnecessárias
+  const saida = withLock_(function () {
     const ss = getSpreadsheet_();
     const sh = ensureSheet_(ss, SHEET_NAMES.QUESTIONS, HEADERS[SHEET_NAMES.QUESTIONS]);
     const width = HEADERS[SHEET_NAMES.QUESTIONS].length;
@@ -1960,13 +1972,21 @@ function addQuestionsBatchCore_(user, qList, opts) {
       if (s.isNew || !s.patch.changed || novosIds[s.q.id]) return; // a nova já foi gravada com o que ganhou
       const cur = fresh.find(function (x) { return x.id === s.q.id; });
       if (!cur) return;
-      if (s.patch.text) {
-        ['enunciado', 'itens', 'tipo', 'alternativas', 'revisado'].forEach(function (k) { cur[k] = s.q[k]; });
-        revs.push(revRow_({ q: s.q, acao: 'relido', motivo: 'Texto atualizado pela releitura do PDF', conf: 1, status: 'aplicada', por: user.email, rows: [s.patch.before], after: [cur] }));
-      }
-      cur.solucao = s.q.solucao; cur.gabarito = s.q.gabarito; cur.titulo = s.q.titulo; cur.tambem = s.q.tambem; cur.assunto = cur.assunto || s.q.assunto;
-      cur.figuras = s.q.figuras; cur.figuraFileId = s.q.figuraFileId;
-      cur.figPendentes = s.q.figPendentes; cur.importId = s.q.importId; cur.originFile = s.q.originFile; cur.originPage = s.q.originPage; cur.status = s.q.status;
+      // a questão pode ter mudado desde a leitura: só entra o que falta no estado de agora
+      const n = s.q, pt = s.patch;
+      if (pt.text && cur.revisado.indexOf('h:') !== 0 && textHash_(cur) === pt.hash) {
+        const antes = questionToRow_(cur);
+        ['enunciado', 'itens', 'tipo', 'alternativas', 'revisado', 'titulo'].forEach(function (k) { cur[k] = n[k]; });
+        if (pt.melhora && cur.status === 'revisar' && !cur.figPendentes) cur.status = n.status;
+        revs.push(revRow_({ q: cur, acao: 'relido', motivo: 'Texto atualizado pela releitura do PDF', conf: 1, status: 'aplicada', por: user.email, rows: [antes], after: [cur] }));
+      } else pt.text = false;
+      ['solucao', 'gabarito', 'titulo', 'assunto'].forEach(function (k) { if (!cur[k] && n[k]) cur[k] = n[k]; });
+      if (n.tambem && n.tambem.length) addTambem_(cur, { nivel: cur.nivel, numero: cur.numero, fonte: cur.fonte, ano: cur.ano, fase: cur.fase, tambem: n.tambem });
+      if (!cur.importId && n.importId) { cur.importId = n.importId; cur.originFile = n.originFile; cur.originPage = n.originPage; }
+      const semFig = !cur.figuras.length && !(cur.figPendentes && cur.figPendentes.lista.length);
+      if (pt.figs) { if (semFig) { cur.figuras = pt.figs; cur.figuraFileId = pt.figs.length ? pt.figs[0].fileId : ''; } else { const tem = {}; cur.figuras.forEach(function (f) { tem[f.fileId] = 1; }); pt.figs.forEach(function (f) { if (f.fileId && !tem[f.fileId]) sobras.push(f.fileId); }); } }
+      else if (pt.pend) { if (semFig) { cur.figPendentes = pt.pend; cur.importId = n.importId; cur.status = 'revisar'; } else pt.pendAdded = 0; }
+      s.q = cur;
       cur.updatedAt = Date.now();
       mergedQs.push(cur);
     });
@@ -1981,6 +2001,8 @@ function addQuestionsBatchCore_(user, qList, opts) {
       return out;
     });
   });
+  sobras.forEach(trashDriveFileSafe_);
+  return saida;
 }
 
 /** Acrescenta figuras a uma questão existente sem mexer no resto (usado pelo recortador). */
@@ -2091,22 +2113,30 @@ function applyGabaritosCore_(user, criteria, gabaritos) {
   if (!list.length) return { matched: 0, updated: [] };
 
   const all = getAllQuestionsServer_();
-  const fonte = String(criteria && criteria.fonte || '').trim().toLowerCase();
-  const ano = String(criteria && criteria.ano || '').trim();
-  const nivel = String(criteria && criteria.nivel || '').trim(), fase = String(criteria && criteria.fase || '').trim();
+  const chave = (x) => stripAccents_(x).toLowerCase().replace(/\s+/g, ' ').trim();
+  const nivelDe = (x) => { const t = chave(x), m = t.match(/^(?:n(?:ivel)?\s*)?([1-9])$/); return m ? m[1] : t === 'geral' ? '' : t; }; // 'Geral' e vazio: sem nível
+  const fonte = chave(criteria && criteria.fonte), ano = String(criteria && criteria.ano || '').trim();
+  const nivel = nivelDe(criteria && criteria.nivel), fase = String(criteria && criteria.fase || '').trim();
 
   const updated = [];
   list.forEach((g) => {
-    const num = String(g.numero || '').trim();
+    const num = normNum_(g.numero);
     const letra = String(g.letra || '').trim().toUpperCase();
     if (!num || !/^[A-E]$/.test(letra)) return;
-    const nv = String(g.nivel || nivel).trim(), acha = (f) => all.find((q) =>
-      q.tipo !== 'discursiva' && idents_(q).some((t) => t.fonte.toLowerCase() === fonte && t.ano === ano && t.nivel === nv && t.numero.trim() === num && f(String(t.fase || '').trim()))
+    const nv = nivelDe(g.nivel) || nivel;
+    const acha = (f, n) => all.filter((q) =>
+      q.tipo !== 'discursiva' && idents_(q).some((t) => chave(t.fonte) === fonte && String(t.ano).trim() === ano && n(nivelDe(t.nivel)) && normNum_(t.numero) === num && f(String(t.fase || '').trim()))
     );
-    const target = fase ? acha((x) => x === fase) || acha((x) => !x || x === 'Única') : acha(() => true);
+    const noNivel = (n) => { const l = fase ? acha((x) => x === fase, n) : acha(() => true, n); return l.length || !fase ? l : acha((x) => !x || x === 'Única', n); };
+    const certo = noNivel((n) => n === nv);
+    // sem o mesmo nível dos dois lados, só vale se uma única questão servir
+    const outros = certo.length ? [] : noNivel((n) => !nv || !n);
+    const target = certo[0] || (outros.length === 1 ? outros[0] : null);
     if (target) updated.push({ id: target.id, gabarito: letra });
   });
   if (!updated.length) return { matched: 0, updated: [] };
+  const atual = {}; all.forEach((q) => { atual[q.id] = q.gabarito; });
+  if (updated.every((u) => atual[u.id] === u.gabarito)) return { matched: updated.length, updated }; // nada a gravar
 
   // só a escrita fica dentro da trava: 2 colunas de uma vez
   withLock_(() => {
@@ -2122,10 +2152,12 @@ function applyGabaritosCore_(user, criteria, gabaritos) {
     const pos = {};
     ids.forEach((r, i) => { pos[String(r[0])] = i; });
     const now = Date.now();
-    updated.forEach((u) => { const i = pos[u.id]; if (i !== undefined) { gab[i][0] = u.gabarito; upd[i][0] = now; } });
+    let n2 = 0;
+    updated.forEach((u) => { const i = pos[u.id]; if (i !== undefined && String(gab[i][0]) !== u.gabarito) { gab[i][0] = u.gabarito; upd[i][0] = now; n2++; } });
+    if (!n2) return;
     gabRange.setValues(gab);
     updRange.setValues(upd);
-    logAction_(user.email, 'APPLY_GABARITO', updated.length + ' gabarito(s) em ' + fonte + ' ' + ano);
+    logAction_(user.email, 'APPLY_GABARITO', n2 + ' gabarito(s) em ' + fonte + ' ' + ano);
   });
   return { matched: updated.length, updated };
 }
@@ -3429,33 +3461,49 @@ function apiImportPending(token, id) {
  */
 function apiImportResolveFigures(token, qid, results) {
   requireAuth_(token, ['admin', 'professor']);
-  const q = getAllQuestionsServer_().find(function (x) { return x.id === String(qid); });
+  const id = String(qid), q = questionById_(id);
   if (!q) throw new Error('Questão não encontrada.');
-  const fp = q.figPendentes;
-  if (!fp) return stripRowIndex_(q);
-  const handled = {};
-  const add = [];
+  if (!q.figPendentes) return stripRowIndex_(q);
+  // cada pendência é reconhecida pelo lugar no PDF, não pela posição na lista (que muda se outro recorte terminar antes)
+  const chave = function (f) { return [f.pagina, JSON.stringify(f.caixa || null), f.papel || '', f.ref || ''].join('|'); };
+  const feitos = {}, novas = [], lista = q.figPendentes.lista;
   (Array.isArray(results) ? results : []).forEach(function (r) {
-    const k = Number(r && r.k);
-    if (!(k >= 0 && k < fp.lista.length) || handled[k]) return;
-    const it = fp.lista[k];
-    if (r.skip) { handled[k] = 1; return; }
+    const it = r && (r.alvo ? lista.find(function (f) { return chave(f) === chave(r.alvo) && !feitos[chave(f)]; }) : lista[Number(r.k)]);
+    if (!it || feitos[chave(it)]) return;
+    if (r.skip) { feitos[chave(it)] = { pular: true }; return; }
     if (typeof r.dataUrl !== 'string' || r.dataUrl.indexOf('data:image/') !== 0) return;
-    handled[k] = 1;
-    add.push({ auto: !!r.auto, dataUrl: r.dataUrl, papel: it.papel, ref: it.ref || '', cm: r.cm || null, w: r.w || null, h: r.h || null, pagina: it.pagina, caixa: r.caixa || null });
+    const f = { auto: !!r.auto, dataUrl: r.dataUrl, papel: it.papel, ref: it.ref || '', cm: r.cm || null, w: r.w || null, h: r.h || null, pagina: it.pagina, caixa: r.caixa || null, ordem: q.figuras.length + novas.length + 1 };
+    feitos[chave(it)] = { de: novas.push(f) - 1 };
   });
-  const remaining = fp.lista.filter(function (_, k) { return !handled[k]; });
-  const figuras = q.figuras.map(function (f) { return Object.assign({}, f); })
-    .concat(add.map(function (f, i) { return Object.assign(f, { ordem: q.figuras.length + i + 1 }); }));
-  const payload = Object.assign(stripRowIndex_(q), {
-    figuras: figuras,
-    figPendentes: remaining.length ? { lista: remaining, statusAntes: fp.statusAntes } : null,
-    status: remaining.length ? q.status : fp.statusAntes
+  // o Drive é lento: as imagens sobem fora da trava
+  Object.keys(feitos).forEach(function (k) {
+    const x = feitos[k]; if (x.pular) return;
+    x.fig = syncFigures_(q, [novas[x.de]], [])[0]; if (!x.fig) delete feitos[k]; // não subiu: continua pendente
   });
-  const saved = apiSaveQuestion(token, payload);
-  const n = Object.keys(handled).length;
-  if (n && q.importId) updateImport_(q.importId, {}, { inc: { figPend: -n } });
-  return saved;
+  const usadas = {}; let n = 0, gravou = false, final = null;
+  try {
+    final = withLock_(function () {
+      const sh = ensureSheet_(getSpreadsheet_(), SHEET_NAMES.QUESTIONS, HEADERS[SHEET_NAMES.QUESTIONS]), cur = questionById_(id);
+      if (!cur) throw new Error('Questão não encontrada.');
+      const fp = cur.figPendentes; if (!fp) return cur; // outra janela já terminou
+      const resta = fp.lista.filter(function (it) {
+        const x = feitos[chave(it)]; if (!x || x.ok) return true;
+        x.ok = 1; n++; if (x.fig) { x.fig.ordem = cur.figuras.length + 1; cur.figuras = cur.figuras.concat([x.fig]); usadas[x.fig.fileId] = 1; }
+        return false;
+      });
+      if (!n) return cur;
+      if (resta.length) cur.figPendentes = { lista: resta, statusAntes: fp.statusAntes };
+      else { cur.figPendentes = null; if (cur.status === 'revisar') cur.status = fp.statusAntes || 'ok'; }
+      cur.figuraFileId = cur.figuras.length ? cur.figuras[0].fileId : ''; cur.updatedAt = Date.now();
+      sh.getRange(cur.rowIndex, 1, 1, HEADERS[SHEET_NAMES.QUESTIONS].length).setValues([questionToRow_(cur)]);
+      gravou = true; return cur;
+    });
+  } finally {
+    // o que subiu e não entrou na questão não fica perdido no Drive
+    Object.keys(feitos).forEach(function (k) { const f = feitos[k].fig; if (f && f.fileId && !(gravou && usadas[f.fileId])) trashDriveFileSafe_(f.fileId); });
+  }
+  if (n && final.importId) updateImport_(final.importId, {}, { inc: { figPend: -n } });
+  return stripRowIndex_(final);
 }
 
 
@@ -4200,14 +4248,17 @@ function agentClassify_(batch, assuntos) {
     JSON.stringify(data)].join('\n') });
 }
 
-function mathDigits_(s) { return (String(s || '').normalize('NFKC').match(/\d/g) || []).sort().join(''); }
-function mathWords_(s) { return stripAccents_(String(s || '').replace(/\\[a-zA-Z]+/g, ' ')).match(/[a-z]{4,}/g) || []; }
-/** A conversão só vale se nenhum número e nenhuma palavra do texto mudou. */
-function sameText_(a, b) {
-  if (mathDigits_(a) !== mathDigits_(b)) return false;
-  const A = mathWords_(a), B = mathWords_(b).filter(function (w) { return ['cases', 'array', 'matrix', 'pmatrix', 'aligned'].indexOf(w) < 0; });
-  return A.join(' ') === B.join(' ');
+function semAmbiente_(s) { return String(s || '').replace(/\\(?:begin|end)\s*\{[a-zA-Z]+\*?\}(?:\s*\{[clr|@\s]*\})?/g, ' | '); }
+/** Os números do texto, na ordem em que aparecem: 12 não é 21, e "1 23" não é "12 3". */
+function mathDigits_(s) {
+  return (semAmbiente_(s).replace(/[⁰¹²³⁴-⁹]+|[₀-₉]+/g, '|$&|').normalize('NFKC')
+    .replace(/\\[dt]?frac\s*(\d)\s*(?=[\d{])/g, '|$1|').replace(/\{,\}/g, ',').replace(/\$/g, '|')
+    .replace(/(\d)(?:\\[,;:! ]|[~\s])+(?=\d{3}(?!\d))/g, '$1') // 1 000 = 1\,000 = 1000
+    .match(/\d+/g) || []).join(',');
 }
+function mathWords_(s) { return stripAccents_(semAmbiente_(s).replace(/\\[a-zA-Z]+/g, ' ')).match(/[a-z]{4,}/g) || []; }
+/** A conversão só vale se nenhum número e nenhuma palavra do texto mudou. */
+function sameText_(a, b) { return mathDigits_(a) === mathDigits_(b) && mathWords_(a).join(' ') === mathWords_(b).join(' '); }
 function allText_(q) {
   return [q.enunciado, q.solucao].concat(q.itens.map(function (i) { return i.texto; }), ['A', 'B', 'C', 'D', 'E'].map(function (k) { return q.alternativas[k] || ''; })).join(' \n ');
 }
@@ -4230,12 +4281,12 @@ function protectPlain_(s) {
 
 const SUP_ = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', 'ⁿ': 'n', '⁻': '-', '⁺': '+' };
 const SUB_ = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9', 'ₙ': 'n' };
-const OPS_ = { '+': '+', '-': '-', '−': '-', '–': '-', '=': '=', '×': '\\times ', '÷': '\\div ', '·': '\\cdot ', '<': '<', '>': '>', '≤': '\\leq ', '≥': '\\geq ', '≠': '\\neq ' };
+const OPS_ = { '+': '+', '-': '-', '−': '-', '–': '-', '=': '=', '×': '\\times ', '÷': '\\div ', '·': '\\cdot ', '<': '<', '>': '>', '≤': '\\leq ', '≥': '\\geq ', '≠': '\\neq ', '±': '\\pm ', '≈': '\\approx ', '≡': '\\equiv ', '∈': '\\in ', '∉': '\\notin ', '⊂': '\\subset ', '∪': '\\cup ', '∩': '\\cap ', '→': '\\to ', '⇒': '\\Rightarrow ', '⇔': '\\Leftrightarrow ' };
 const SPAN_ = (function () {
-  const L = 'A-Za-zÀ-ú', V = '(?:[a-zA-Z]{1,2}(?![' + L + '])|π)', N = '\\d+(?:,\\d+)?(?![\\d,]\\d)';
+  const L = 'A-Za-zÀ-ú', V = '(?:[a-zA-Z]{1,2}(?![' + L + '])|π|∞|[∠△]\\s?[A-Z]{1,4}(?![' + L + ']))', N = '\\d+(?:,\\d+)?(?![\\d,]\\d)';
   const inn = '[^()' + L + '\\n$]|' + V, P = '\\((?:' + inn + '|\\((?:' + inn + ')*\\))+\\)';
-  const F = '(?:√\\s?)?(?:' + N + '|' + V + '|' + P + ')[⁰¹²³⁴-⁹ⁿ⁻⁺₀-₉ₙ]*', T = '[-−]?(?:' + F + ')+(?:\\/(?:' + F + ')+)?';
-  return new RegExp('(?<![\\w' + L.slice(6) + '$/,\\uE100-\\uEFFF])' + T + '(?:\\s?[-+−–=×÷·<>≤≥≠]\\s?' + T + ')*(?![\\w' + L.slice(6) + '/])', 'g');
+  const F = '(?:√\\s?)?(?:' + N + '|' + V + '|' + P + ')[⁰¹²³⁴-⁹ⁿ⁻⁺₀-₉ₙ]*(?:°(?!\\s?[CF](?![' + L + '])))?', T = '[-−±]?(?:' + F + ')+(?:\\/(?:' + F + ')+)?';
+  return new RegExp('(?<![\\w' + L.slice(6) + '$/,\\uE100-\\uEFFF])' + T + '(?:\\s?[-+−–=×÷·<>≤≥≠±≈≡∈∉⊂∪∩→⇒⇔]\\s?' + T + ')*(?![\\w' + L.slice(6) + '/])', 'g');
 })();
 
 /** Expressão simples em texto → LaTeX. Devolve null se não entender tudo (aí fica para a IA). */
@@ -4247,6 +4298,8 @@ function exprToLatex_(src) {
     if (s[i] === '√') { i++; ws(); const b = base(); return { t: '\\sqrt{' + (b.in || b.t) + '}' }; }
     if (s[i] === '(') { i++; const e = expr(); ws(); if (s[i] !== ')') throw fail; i++; return { t: '(' + e + ')', in: e }; }
     if (s[i] === 'π') { i++; return { t: '\\pi ' }; }
+    if (s[i] === '∞') { i++; return { t: '\\infty ' }; }
+    if (s[i] === '∠' || s[i] === '△') { const k = s[i++] === '∠' ? '\\angle ' : '\\triangle '; ws(); const l = s.slice(i).match(/^[A-Z]{1,4}/); if (!l) throw fail; i += l[0].length; return { t: k + l[0] }; }
     const m = s.slice(i).match(/^(\d+(?:,\d+)?|[a-zA-Z]{1,2})/);
     if (!m) throw fail;
     i += m[0].length; return { t: m[0].replace(',', '{,}') };
@@ -4254,15 +4307,16 @@ function exprToLatex_(src) {
   function factor() {
     const b = base(); let up = '', dn = '';
     for (; SUP_[s[i]] !== undefined || SUB_[s[i]] !== undefined; i++) { if (SUP_[s[i]] !== undefined) up += SUP_[s[i]]; else dn += SUB_[s[i]]; }
+    if (s[i] === '°') { if (up) throw fail; i++; return { t: b.t + (dn ? '_{' + dn + '}' : '') + '^\\circ ' }; }
     if (!up && !dn) return b;
     return { t: b.t + (dn ? '_{' + dn + '}' : '') + (up ? '^{' + up + '}' : '') };
   }
-  function run() { const f = [factor()]; while (i < s.length && /[\d a-zA-Z(√π]/.test(s[i]) && s[i] !== ' ') f.push(factor()); return f.length === 1 ? (f[0].in || f[0].t) : f.map(function (x) { return x.t; }).join(''); }
+  function run() { const f = [factor()]; while (i < s.length && /[\da-zA-Z(√π∞∠△]/.test(s[i])) f.push(factor()); return f.length === 1 ? (f[0].in || f[0].t) : f.map(function (x) { return x.t; }).join(''); }
   function term() {
-    let sg = ''; if (/[-−]/.test(s[i])) { sg = '-'; i++; }
+    let sg = ''; if (/[-−±]/.test(s[i] || '')) { sg = s[i] === '±' ? '\\pm ' : '-'; i++; }
     const at = i, a = run();
     if (s[i] === '/') { i++; const b = run(); if (s[i] === '/') throw fail; return sg + '\\frac{' + a + '}{' + b + '}'; }
-    i = at; const f = [factor()]; while (i < s.length && /[\da-zA-Z(√π]/.test(s[i])) f.push(factor());
+    i = at; const f = [factor()]; while (i < s.length && /[\da-zA-Z(√π∞∠△]/.test(s[i])) f.push(factor());
     return sg + f.map(function (x) { return x.t; }).join('');
   }
   function expr() { ws(); let o = term(); for (;;) { ws(); const k = OPS_[s[i]]; if (!k || i >= s.length) return o; i++; ws(); o += k + term(); } }
@@ -4272,14 +4326,18 @@ function exprToLatex_(src) {
 /** Converte por regras o que é claro: frações, raízes, potências, índices, contas e desigualdades. */
 function latexRules_(text) {
   const s = String(text || '');
-  if (!s || /\$[^$]+\$/.test(s.replace(/(R|US)\$/g, ''))) return s;
-  const pr = protectPlain_(s);
+  if (!s) return s;
+  // o que já é fórmula (e o cifrão de dinheiro) fica guardado; só o resto do texto é convertido
+  const guarda = [];
+  const fora = s.replace(/\\\$|(?:R|US|A|C)\$(?=\s*\d)|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?:\\.|[^$\\\n]|\n(?!\n))+?\$/g, function (m) { guarda.push(m); return String.fromCharCode(0xF000 + guarda.length - 1); });
+  if (guarda.length > 1500 || /\\[a-zA-Z]/.test(fora)) return s; // LaTeX solto: quem cuida é o arrumaTexto
+  const pr = protectPlain_(fora);
   const out = pr.text.replace(SPAN_, function (m) {
-    if (!/[√²³¹⁰⁴-⁹ⁿ₀-₉ₙ\/×÷π≤≥≠]|=|\d\s?[+−]\s?\d/.test(m)) return m;
+    if (!/[√²³¹⁰⁴-⁹ⁿ₀-₉ₙ\/×÷π≤≥≠°∠△±∞∈∉⊂∪∩→⇒⇔≈≡]|=|\d\s?[+−]\s?\d/.test(m)) return m;
     const x = exprToLatex_(m);
     return x ? '$' + x + '$' : m;
   });
-  const r = pr.back(out);
+  const r = pr.back(out).replace(/[\uF000-\uF5FF]/g, function (c) { const g = guarda[c.charCodeAt(0) - 0xF000]; return g === undefined ? c : g; });
   return sameText_(s, r) ? r : s;
 }
 function latexRulesQ_(q) {
@@ -4317,6 +4375,7 @@ function applyPlans_(plans, modo, por) {
       const q = byId[p.id];
       if (!q || del[q.id] || (!p.aceito && q.revisado.indexOf('h:') === 0) || textHash_(q) !== p.hash) return; // mudou enquanto a IA pensava
       const direct = p.aceito || (modo === 'aplicar' && p.conf >= 0.85);
+      if (p.adia && !direct) return; // no modo sugestão, espera a IA para propor tudo de uma vez
       if (p.acao !== 'ok' && !direct) {
         q.revisado = 'a:' + textHash_(q); write[q.id] = q; count.sugerida++;
         revs.push(revRow_({ q: q, acao: p.acao, motivo: p.motivo, conf: p.conf, status: 'sugerida', plano: p, por: por }));
@@ -4325,7 +4384,8 @@ function applyPlans_(plans, modo, por) {
       const before = questionToRow_(q);
       if (p.acao === 'ok') { q.revisado = 'a:' + textHash_(q); write[q.id] = q; count.ok++; return; }
       if (p.acao === 'corrigir') {
-        Object.assign(q, p.fix); q.updatedAt = Date.now(); q.revisado = 'a:' + textHash_(q); write[q.id] = q; count.corrigir++;
+        Object.assign(q, p.fix); q.updatedAt = Date.now(); q.revisado = p.adia ? '' : 'a:' + textHash_(q); // adia: as regras já ajudaram, mas falta a IA olhar
+        write[q.id] = q; count.corrigir++;
         revs.push(revRow_({ q: q, acao: 'corrigir', motivo: p.motivo, conf: p.conf, status: 'aplicada', rows: [before], after: [q], por: por }));
         return;
       }
@@ -4415,61 +4475,77 @@ function runAgent_(budgetMs, por) {
     const st = getServerSettings_(), hasAi = isAiConfigured_(st.merged, st.apiKey);
     const imps = {}; getAllImports_().forEach(function (j) { imps[j.id] = j; });
     sum.religadas = relinkOrphans_();
+    const adiadas = {}; // precisam da IA e ela não está disponível agora
     for (let guard = 0; guard < 200 && Date.now() - t0 < budgetMs; guard++) {
       const all = getAllQuestionsServer_(), pend = all.filter(function (q) { return !isReviewed_(q); }).reverse();
       sum.restam = pend.length;
-      if (!pend.length) break;
-      const useAi = hasAi && day.falhas < 6;
-      if (useAi && day.ia >= cfg.maxIa) { sum.aviso = 'Limite diário de ' + cfg.maxIa + ' chamadas de IA atingido: continua amanhã.'; break; }
-      const batch = pend.slice(0, useAi ? AGENT_BATCH : 40).map(function (q) { return { q: q, imp: imps[q.importId] || null }; });
-      const plans = [], ask = [], gone = {};
-      batch.forEach(function (x) {
-        const q = x.q, cue = solutionCue_(q, x.imp && x.imp.meta ? x.imp.meta.tipo : '');
+      const vez = pend.filter(function (q) { return !adiadas[q.id]; });
+      if (!vez.length) break;
+      const usaIa = hasAi && day.falhas < 6, semCota = usaIa && day.ia >= cfg.maxIa;
+      if (semCota) sum.aviso = 'Limite diário de ' + cfg.maxIa + ' chamadas de IA atingido: o resto continua amanhã.';
+      const plans = [], ask = [], gone = {}, usados = assuntosUsados_(all); let naIa = 0;
+      // 1º passe: só regras. A IA recebe apenas o que elas não resolvem.
+      vez.slice(0, 40).forEach(function (q) {
+        const imp = imps[q.importId] || null, cue = solutionCue_(q, imp && imp.meta ? imp.meta.tipo : '');
         const base = { id: q.id, hash: textHash_(q) };
-        if (cue === 1) { gone[q.id] = 1; plans.push(Object.assign(base, { acao: 'solucao', conf: 0.98, motivo: 'O texto se identifica como solução' })); return; }
+        if (cue === 1 && nAlts_(q) < 4) { gone[q.id] = 1; plans.push(Object.assign(base, { acao: 'solucao', conf: 0.98, motivo: 'O texto se identifica como solução' })); return; }
         const copy = findExactCopy_(q, all, gone);
         if (copy) { gone[q.id] = 1; plans.push(Object.assign(base, { acao: 'repetida', conf: 0.95, alvo: copy.id, motivo: 'Questão repetida' })); return; }
-        const s = structuralFixes_(q, x.imp);
-        ask.push({ q: q, imp: x.imp, cue: cue, base: base, fix: s.fix, why: s.motivos });
+        const s = structuralFixes_(q, imp), fix = Object.assign({}, s.fix), why = s.motivos.slice();
+        let cur = Object.assign({}, q, fix);
+        const passa = function (novo, motivo) { if (textHash_(Object.assign({}, cur, novo)) === textHash_(cur)) return; Object.assign(fix, novo); cur = Object.assign(cur, novo); why.push(motivo); };
+        passa(arrumaQ_(cur), 'Espaços e fórmulas soltas arrumados');
+        if (cfg.latex) passa(latexRulesQ_(cur), 'Fórmulas em LaTeX');
+        if (cfg.assuntos && !cur.assunto) { const as = RegrasTexto_.assunto(cur, usados); if (as) { fix.assunto = cur.assunto = as.a; why.push('Assunto: ' + as.a); } }
+        const a = { q: cur, orig: q, imp: imp, cue: cue, base: base, fix: fix, why: why, clara: questaoClara_(cur, cue, cfg.assuntos), tex: cfg.latex && needsLatex_(cur) };
+        if (usaIa && (!a.clara || a.tex)) {
+          if (semCota) { a.adia = true; adiadas[q.id] = 1; }
+          else if (naIa >= AGENT_BATCH) return; // fica para a próxima volta
+          else { a.ia = true; naIa++; }
+        }
+        ask.push(a);
       });
-      let cls = {}; const lx = {};
-      if (useAi && ask.length) {
+      let cls = {}; const lx = {}, duvidosas = ask.filter(function (a) { return a.ia && !a.clara; }); let falhou = false;
+      if (naIa) {
         try {
-          const freq = {}; all.forEach(function (q) { if (q.assunto) freq[q.assunto] = (freq[q.assunto] || 0) + 1; });
-          const res = agentClassify_(ask, Object.keys(freq).sort(function (a, b) { return freq[b] - freq[a]; }).slice(0, 40)); day.ia++;
-          (Array.isArray(res && res.itens) ? res.itens : []).forEach(function (r) { if (r && r.id) cls[r.id] = r; });
-          const conv = [];
-          if (cfg.latex) ask.forEach(function (a) {
-            const cur = Object.assign({}, a.q, a.fix);
-            if ((cls[a.q.id] || {}).classe === 'solucao' || !needsLatex_(cur)) return;
-            const byRule = latexRulesQ_(cur);
-            if (textHash_(Object.assign({}, cur, byRule)) !== textHash_(cur)) lx[a.q.id] = byRule;
-            if (looksMath_(allText_(Object.assign({}, cur, byRule)))) conv.push(cur);
-          });
+          if (duvidosas.length) {
+            const nomes = Array.from(usados.values()).sort(function (x, y) { return y.c - x.c; }).slice(0, 40).map(function (x) { return x.nome; });
+            RegrasTexto_.nomes.forEach(function (n) { const c = RegrasTexto_.canonico(n, usados); if (nomes.indexOf(c) < 0) nomes.push(c); });
+            const res = agentClassify_(duvidosas, nomes); day.ia++;
+            (Array.isArray(res && res.itens) ? res.itens : []).forEach(function (r) { if (r && r.id) cls[r.id] = r; });
+          }
+          const conv = ask.filter(function (a) { return a.ia && a.tex && (cls[a.q.id] || {}).classe !== 'solucao'; }).map(function (a) { return a.q; });
           if (conv.length) { try { Object.assign(lx, agentLatex_(conv)); } catch (e) { Logger.log('LaTeX: ' + e.message); } day.ia++; }
           day.falhas = 0; day.erro = '';
         } catch (e) {
           day.falhas++; day.erro = String(e.message).slice(0, 200); sum.aviso = 'A IA falhou: ' + day.erro; saveAgentDay_(day);
-          break; // tenta de novo na próxima rodada
+          falhou = true; ask.forEach(function (a) { if (a.ia) a.adia = true; }); // o que as regras resolveram é gravado; o resto tenta de novo na próxima rodada
         }
       }
+      let adiadasAgora = 0;
       ask.forEach(function (a) {
+        const fix = a.fix, why = a.why, muda = Object.keys(fix).some(function (k) { return JSON.stringify(fix[k]) !== JSON.stringify(a.orig[k]); });
+        if (a.adia) { adiadasAgora++; if (muda) plans.push(Object.assign(a.base, { acao: 'corrigir', fix: fix, conf: 0.9, motivo: why.join(' · '), adia: true })); return; }
         const r = cls[a.q.id] || {}, c = Math.max(0, Math.min(1, Number(r.confianca) || 0)), k = String(r.classe || '');
         const semTexto = !a.q.enunciado && !a.q.itens.length;
-        if (k === 'solucao' && !a.q.gabarito || k === 'solucao' && c >= 0.95) { plans.push(Object.assign(a.base, { acao: 'solucao', conf: Math.min(1, c + (a.cue ? 0.1 : 0)), motivo: 'Solução no lugar de questão: ' + (r.motivo || ''), numero: String(r.numero || ''), titulo: String(r.titulo || '') })); return; }
-        if (k === 'outro' && !semTexto) { plans.push(Object.assign(a.base, { acao: 'outro', conf: c * 0.95, motivo: 'Não é questão: ' + (r.motivo || '') })); return; }
+        if (k === 'solucao' && !a.q.gabarito || k === 'solucao' && c >= 0.95) {
+          const forte = estruturaForte_(a.q), conf = Math.min(1, c + (a.cue ? 0.1 : 0)); // com alternativas ou itens que perguntam, a decisão é sua
+          plans.push(Object.assign(a.base, { acao: 'solucao', conf: forte ? Math.min(conf, 0.6) : conf, motivo: 'Solução no lugar de questão: ' + (r.motivo || '') + (forte ? ' (mas tem estrutura de questão)' : ''), numero: String(r.numero || ''), titulo: String(r.titulo || '') })); return;
+        }
+        if (k === 'outro' && !semTexto) { plans.push(Object.assign(a.base, { acao: 'outro', conf: estruturaForte_(a.q) ? Math.min(c, 0.6) : c * 0.95, motivo: 'Não é questão: ' + (r.motivo || '') })); return; }
         if (!k && a.cue) { plans.push(Object.assign(a.base, { acao: 'solucao', conf: 0.6, motivo: 'Veio de um arquivo de soluções' })); return; }
-        const fix = Object.assign({}, a.fix), why = a.why.slice();
-        if (lx[a.q.id]) { Object.assign(fix, lx[a.q.id]); why.push('Fórmulas em LaTeX'); }
-        if (cfg.assuntos && !a.q.assunto && r.assunto) { fix.assunto = String(r.assunto).trim().slice(0, 60); why.push('Assunto: ' + fix.assunto); }
+        if (lx[a.q.id]) { Object.assign(fix, lx[a.q.id]); if (why.indexOf('Fórmulas em LaTeX') < 0) why.push('Fórmulas em LaTeX'); }
+        if (cfg.assuntos && !a.q.assunto && r.assunto) { fix.assunto = RegrasTexto_.canonico(r.assunto, usados); why.push('Assunto: ' + fix.assunto); }
         if (k === 'incompleta' && a.q.status !== 'revisar') { fix.status = 'revisar'; why.push('Texto parece incompleto: ' + (r.motivo || '')); }
         plans.push(why.length ? Object.assign(a.base, { acao: 'corrigir', fix: fix, conf: 0.9, motivo: why.join(' · ') }) : Object.assign(a.base, { acao: 'ok', conf: 1 }));
       });
-      const n = applyPlans_(plans, cfg.modo, por);
+      const n = applyPlans_(plans, cfg.modo, por), feitas = plans.filter(function (p) { return !p.adia; }).length;
       ['corrigir', 'solucao', 'outro', 'repetida', 'sugerida'].forEach(function (k) { sum[k] += n[k]; });
-      sum.vistas += plans.length; sum.restam = Math.max(0, pend.length - plans.length);
+      sum.vistas += feitas; sum.restam = Math.max(0, pend.length - feitas);
+      if (duvidosas.length && !falhou) sum.ia = (sum.ia || 0) + duvidosas.length;
       saveAgentDay_(day);
-      if (useAi) Utilities.sleep(1200);
+      if (falhou) break;
+      if (naIa) Utilities.sleep(1200);
     }
   } finally {
     day.ms += Date.now() - t0; saveAgentDay_(day);
@@ -4918,16 +4994,19 @@ function runLatex_(budgetMs, por) {
         if (day.ia >= cfg.maxIa) { st.aviso = 'Limite diário de IA atingido: continua amanhã.'; break; }
         const b = rest.slice(i, i + AGENT_BATCH);
         let r;
-        try { r = agentLatex_(b); day.ia++; day.falhas = 0; } catch (e) {
+        // questões que entraram entre as fases: regras primeiro; a IA vê só o que sobrou
+        const loc = {}, falta = [];
+        b.forEach(function (q) { const f = latexRulesQ_(q), c = Object.assign({}, q, f); if (textHash_(c) !== textHash_(q)) loc[q.id] = f; if (needsLatex_(c)) falta.push(c); });
+        try { r = Object.assign({}, loc, falta.length ? agentLatex_(falta) : {}); if (falta.length) day.ia++; day.falhas = 0; } catch (e) {
           st.tentativas = (st.tentativas || 0) + 1; st.aviso = 'A IA falhou: ' + String(e.message).slice(0, 160);
           if (st.tentativas < 4) break; // tenta o mesmo grupo na próxima rodada
-          r = {};
+          r = loc;
         }
         st.tentativas = 0;
         const ok = b.filter(function (q) { return r[q.id] && textHash_(Object.assign({}, q, r[q.id])) !== textHash_(q); });
         const n = ok.length ? applyLatex_(ok.map(function (q) { return { id: q.id, hash: textHash_(q), fix: r[q.id] }; }), por, 'IA') : 0;
         st.ia += n; st.mantidas += b.length - n; st.cursor = b[b.length - 1].id; st.faltam = Math.max(0, rest.length - i - b.length);
-        saveLatexState_(st); Utilities.sleep(1200);
+        saveLatexState_(st); if (falta.length) Utilities.sleep(1200);
       }
       if (!st.faltam) { st.status = 'feita'; stopLatexTrigger_(); logAction_(por, 'LATEX_FIM', st.regras + ' por regras, ' + st.ia + ' pela IA, ' + st.mantidas + ' mantidas'); }
     }
@@ -5245,14 +5324,20 @@ function faxinaPlano_() {
   const all = getAllQuestionsServer_(), imps = getAllImports_(), nImp = {}, cache = {}, P = function (n) { return cache[n] || (cache[n] = provaDoNome_(n)); };
   imps.forEach(function (j) { nImp[j.id] = j.nome; });
   const mao = function (q) { return q.revisado.indexOf('h:') === 0; }, chave = function (o, n) { return [o.fonte, o.ano, o.fase, o.nivel, normNum_(n)].join('|').toLowerCase(); }, r = { lixo: [], ident: [], sol: [] }, fora = {}, ocup = {};
+  // nome ambíguo: o que tem cara de questão não vai para a lixeira, só é marcado para revisar
+  const duv = {}, vistas = safeJsonParse_(getScriptProps_().getProperty('FAXINA_VISTAS'), []); r.duvida = [];
+  const suspeita = function (q) {
+    if (nAlts_(q) >= 4 || (q.gabarito && solutionCue_(q, '') < 1 && !RESOLVE_.test(q.enunciado) && PEDIDO_.test(q.enunciado))) { duv[q.id] = 1; if (q.status !== 'revisar' && vistas.indexOf(q.id.slice(0, 8)) < 0) r.duvida.push(q); return; }
+    r.lixo.push(q); fora[q.id] = 1;
+  };
   // 1) "questões" que nasceram de um PDF de soluções
-  all.forEach(function (q) { if (q.originFile && !mao(q) && P(q.originFile).tipo === 'solucoes') { r.lixo.push(q); fora[q.id] = 1; } });
+  all.forEach(function (q) { if (q.originFile && !mao(q) && P(q.originFile).tipo === 'solucoes') suspeita(q); });
   // 3) número que não existe na prova (a 2ª fase da OBMEP tem 6 questões; a 1ª, 20)
-  all.forEach(function (q) { if (fora[q.id] || mao(q) || !q.originFile) return; const h = P(q.originFile), m = h.fonte === 'OBMEP' ? { 1: 20, 2: 6 }[h.fase] : 0, n = parseInt(q.numero, 10); if (m && n > m) { r.lixo.push(q); fora[q.id] = 1; } });
+  all.forEach(function (q) { if (fora[q.id] || duv[q.id] || mao(q) || !q.originFile) return; const h = P(q.originFile), m = h.fonte === 'OBMEP' ? { 1: 20, 2: 6 }[h.fase] : 0, n = parseInt(q.numero, 10); if (m && n > m) suspeita(q); });
   all.forEach(function (q) { if (!fora[q.id]) idents_(q).forEach(function (t) { ocup[chave(t, t.numero)] = q; }); });
   // 2) fase, nível ou ano diferentes do nome do arquivo
   all.forEach(function (q) {
-    if (fora[q.id] || !q.originFile || mao(q)) return; const h = P(q.originFile); if (h.tipo !== 'prova' || !h.ano || !h.fase) return;
+    if (fora[q.id] || duv[q.id] || !q.originFile || mao(q)) return; const h = P(q.originFile); if (h.tipo !== 'prova' || !h.ano || !h.fase) return;
     const n = { fonte: h.fonte || q.fonte, ano: h.ano, fase: h.fase, nivel: h.nivel || q.nivel };
     if (['fonte', 'ano', 'fase', 'nivel'].every(function (k) { return String(n[k]) === String(q[k]); }) || idents_(q).some(function (t) { return t.ano === n.ano && t.fase === n.fase && t.nivel === n.nivel; })) return;
     const o = ocup[chave(n, q.numero)];
@@ -5272,19 +5357,134 @@ function faxinaPlano_() {
 }
 function apiFaxina(token, aplicar) {
   const user = requireAuth_(token, ['admin', 'professor']); let p = faxinaPlano_();
-  const conta = function (p) { return { lixo: p.lixo.length, ident: p.ident.length, sol: p.sol.length, imps: p.imps.length, exemplos: { lixo: p.lixo.slice(0, 4).map(function (q) { return q.originFile + ', nº ' + q.numero; }), ident: p.ident.slice(0, 4).map(function (x) { return x.q.originFile + ': ' + solRotulo_(x.q) + ' → ' + solRotulo_(Object.assign({}, x.q, x.n)); }) } }; }, res = conta(p);
+  const conta = function (p) { return { lixo: p.lixo.length, ident: p.ident.length, sol: p.sol.length, imps: p.imps.length, duvida: p.duvida.length, exemplos: { lixo: p.lixo.slice(0, 4).map(function (q) { return q.originFile + ', nº ' + q.numero; }), ident: p.ident.slice(0, 4).map(function (x) { return x.q.originFile + ': ' + solRotulo_(x.q) + ' → ' + solRotulo_(Object.assign({}, x.q, x.n)); }) } }; }, res = conta(p);
   if (!aplicar) return res;
   withLock_(function () {
     p = faxinaPlano_(); const sh = getSpreadsheet_().getSheetByName(SHEET_NAMES.QUESTIONS), muda = {}, revs = [], antes = {};
     const pega = function (q) { if (!muda[q.id]) { antes[q.id] = questionToRow_(q); muda[q.id] = q; } return q; };
     p.ident.forEach(function (x) { Object.assign(pega(x.q), x.n); });
     p.sol.forEach(function (x) { const q = pega(x.q); q.figuras = q.figuras.filter(function (f) { return x.f.indexOf(f) < 0; }); });
+    const duvida = {}; p.duvida.forEach(function (q) { duvida[q.id] = 1; pega(q).status = 'revisar'; });
+    if (p.duvida.length) getScriptProps_().setProperty('FAXINA_VISTAS', JSON.stringify(p.duvida.map(function (q) { return q.id.slice(0, 8); }).concat(safeJsonParse_(getScriptProps_().getProperty('FAXINA_VISTAS'), [])).slice(0, 600)));
     const l = Object.keys(muda).map(function (k) { return muda[k]; });
-    l.forEach(function (q) { q.updatedAt = Date.now(); revs.push(revRow_({ q: q, acao: 'corrigir', motivo: 'Prova ou solução acertada pelo nome do arquivo', conf: 1, status: 'aplicada', rows: [antes[q.id]], after: [q], por: user.email })); });
+    l.forEach(function (q) { q.updatedAt = Date.now(); revs.push(revRow_({ q: q, acao: 'corrigir', motivo: duvida[q.id] ? 'Confira: o nome do arquivo não combina com esta questão' : 'Prova ou solução acertada pelo nome do arquivo', conf: 1, status: 'aplicada', rows: [antes[q.id]], after: [q], por: user.email })); });
     if (l.length) { appendRevs_(revs); writeQuestionRowsBulk_(sh, l); }
     if (p.lixo.length) { const ids = {}; p.lixo.forEach(function (q) { ids[q.id] = 1; }); moveToTrash_(sh, getAllQuestionsServer_().filter(function (q) { return ids[q.id]; }), user.email); }
     if (p.imps.length) { const si = getImportSheet_(), c = HEADERS[SHEET_NAMES.IMPORTS].indexOf('meta_json') + 1 || IMPORT_COL.meta + 1; p.imps.forEach(function (j) { const h = p.P(j.nome), m = Object.assign({}, j.meta); ['tipo', 'fonte', 'ano', 'fase', 'nivel'].forEach(function (k) { if (h[k]) m[k] = h[k]; }); si.getRange(j.rowIndex, c).setValue(JSON.stringify(m)); }); }
-    logAction_(user.email, 'FAXINA', p.lixo.length + ' para a lixeira, ' + p.ident.length + ' com a prova acertada, ' + p.sol.length + ' soluções retiradas');
+    logAction_(user.email, 'FAXINA', p.lixo.length + ' para a lixeira, ' + p.ident.length + ' com a prova acertada, ' + p.sol.length + ' soluções retiradas, ' + p.duvida.length + ' para revisar');
   });
   return res;
+}
+
+/* =====================================================================
+   ASSUNTO E TEXTO SEM IA
+   Cópia automática das regras do AppCore (feita na montagem do projeto):
+   para mudar uma regra, mude lá e gere os dois arquivos de novo.
+===================================================================== */
+const RegrasTexto_ = (function () {
+const semAcento = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+/* ---- Assunto pelas palavras do enunciado (peso 3 = quase certeza) ---- */
+const ASSUNTO_REGRAS = [
+  [['Geometria espacial', 'Sólidos geométricos'], { 3: 'cubinho|paralelepiped|piramide|prisma|esfera|cilindro|planifica|solido|vertices do cubo|cubo|octaedro|tetraedro|poliedro', 2: 'volume|aresta|caixa d.agua|empilha', 1: 'bloco|face' }],
+  [['Geometria plana', 'Geometria'], { 3: 'perimetro|circunferencia|poligono|paralelogramo|trapezio|losango|hexagono|pentagono|octogono|semicirculo|bissetriz|isosceles|equilatero|mediatriz', 2: 'triangulo|retangulo|area d|angulo|quadrado de lado|circulo|raio|diametro|diagonal|segmento|ponto medio|simetria|dobra|quadrados iguais|cartolina|paralela|perpendicular|regiao', 1: 'quadrado|figura|lado|reta|folha' }],
+  [['Probabilidade'], { 3: 'probabilidade|chance de', 2: 'ao acaso|sorte' }],
+  [['Combinatória', 'Contagem', 'Análise combinatória'], { 3: 'de quantas maneiras|de quantos modos|quantas maneiras|quantos caminhos|maneiras diferentes|modos diferentes|quantas senhas|formas diferentes|quantos percursos|quantas possibilidades', 2: 'maneiras|possibilidades|distintas|senha|quantos numeros de|pintar|colorir|trajeto|caminhos', 1: 'escolher|cores' }],
+  [['Porcentagem'], { 3: '%|por cento|porcentagem|percentual', 1: 'desconto|aumento' }],
+  [['Frações'], { 3: 'fracao|fracoes|metade d|um terco|dois tercos|um quarto|tres quartos|terca parte|quarta parte|\\\\d?frac|quintos|tercos', 1: 'metade|restante' }],
+  [['Divisibilidade', 'Múltiplos e divisores', 'Teoria dos números'], { 3: 'divisivel|divisiveis|divisor|multiplo|numero primo|numeros primos|resto da divisao|m[md]c\\b|paridade|numeros? (?:im)?par(?:es)?\\b', 2: 'resto|fatora|quociente', 1: 'primos?\\b|par\\b|impar' }],
+  [['Sistema de numeração', 'Números e algarismos', 'Algarismos'], { 3: 'algarismo|digitos', 2: 'numero de (dois|tres|quatro)|ordem das unidades|numeral' }],
+  [['Sequências', 'Sequências e padrões', 'Padrões'], { 3: 'sequencia|mesmo padrao|padrao|proxima figura|termo da', 2: 'sucessiv|repet|em seguida|continuando|a cada passo', 1: 'primeira linha' }],
+  [['Razão e proporção', 'Proporcionalidade'], { 3: 'proporcional|proporcao|razao entre|em escala|velocidade constante|velocidade media|km/h', 2: 'por hora|receita|torneira|rendimento', 1: 'por minuto|litros' }],
+  [['Gráficos e tabelas', 'Tratamento da informação', 'Estatística'], { 3: 'o grafico|grafico|media aritmetica|media d|mediana|pesquisa', 2: 'tabela|porcentual|medias|media', 1: 'votos' }],
+  [['Álgebra', 'Equações'], { 3: 'equacao|equacoes|polinomio|incognita|sistema de|inequacao|expressao algebrica|x\\s*\\+\\s*y|x\\^\\{?2|x²', 2: 'funcao|coeficiente|raizes|valor de x|o dobro da idade|expressao', 1: 'dobro|triplo|idade' }],
+  [['Lógica', 'Raciocínio lógico', 'Lógica e jogos'], { 3: 'mentiroso|mentiu|mente\\b|diz a verdade|afirmacoes|verdadeir[ao]s?\\b|falsas?\\b|jogador|vence o jogo|estrategia|deduzir', 2: 'tabuleiro|afirmou|balanca|garantir', 1: 'casas|peças|pecas|certeza' }],
+  [['Operações', 'Aritmética', 'Números e operações'], { 3: 'valor da expressao|resultado da conta|adicao|subtracao|multiplicacao|calculadora|soma dos numeros|troco', 2: 'reais|r\\$|soma|produto|gastou|pagou|comprou|custa|preco|diferenca entre', 1: 'quantos|total|quanto' }]
+].map(([nomes, p]) => ({ nomes, re: Object.entries(p).map(([w, r]) => [Number(w), new RegExp(`(?<![a-z])(?:${r})`, 'g')]) }));
+/** Devolve { a, conf } ou null. Só responde quando um assunto se destaca claramente. */
+function assuntoLocal(q, usados) {
+  const t = ` ${semAcento([q.titulo, q.enunciado, ...(q.itens || []).map((i) => i.texto), ...Object.values(q.alternativas || {})].join(' '))} `;
+  const l = ASSUNTO_REGRAS.map((r) => ({ r, s: r.re.reduce((s, [w, re]) => { const m = new Set(t.match(re) || []); return s + Math.min(3, m.size) * w * w; }, 0) })).sort((a, b) => b.s - a.s);
+  if (l[0].s < 11 || l[0].s < l[1].s * 1.7) return null;
+  const nome = l[0].r.nomes.find((n) => usados?.get(semAcento(n))) || l[0].r.nomes[0];
+  return { a: usados?.get(semAcento(nome))?.nome || nome, conf: l[0].s / (l[0].s + l[1].s) };
+}
+
+/** Nome da lista fechada para um assunto escrito de outro jeito ("Contagem" → o nome que o banco já usa). */
+function assuntoCanonico(nome, usados) {
+  const n = String(nome || '').trim().slice(0, 60), k = semAcento(n), ja = usados?.get(k); if (!k || ja) return ja ? ja.nome : n;
+  const r = ASSUNTO_REGRAS.find((x) => x.nomes.some((y) => semAcento(y) === k)); if (!r) return n;
+  const u = r.nomes.find((y) => usados?.get(semAcento(y))); return u ? usados.get(semAcento(u)).nome : r.nomes[0];
+}
+
+/* ---- Texto: espaço que faltou e fórmula sem cifrões ---- */
+const TEX_CMD = 'frac|dfrac|tfrac|sqrt|cdot|times|div|pm|leq|geq|neq|approx|le|ge|ne|pi|alpha|beta|theta|gamma|infty|circ|angle|triangle|overline|widehat|ldots|cdots|dots|left|right|text|mathrm|sum';
+function texSolto(t) {
+  if (!t.includes('\\')) return t; const re = new RegExp(`\\\\(?:${TEX_CMD})(?![a-zA-Z])`, 'g'); let out = '', pos = 0, m;
+  while ((m = re.exec(t))) {
+    if (m.index < pos) continue;
+    let a = m.index; while (a > pos && /[\d+\-=()^_{}.,/ ]/.test(t[a - 1]) || (a > pos && /[a-zA-Z]/.test(t[a - 1]) && !/[a-zA-ZÀ-ú]/.test(t[a - 2] || ' ') && /[ \d(=+\-^_{\\]/.test(t[a] || ''))) a--;
+    while (/[ ,.]/.test(t[a]) && a < m.index) a++;
+    if (/^[aeoAEO] $/.test(t.slice(a, a + 2)) && !/^\\(?:cdot|times|div|pm|leq|geq|neq|approx|le|ge|ne)(?![a-z])/.test(t.slice(a + 2))) a += 2; // artigo solto não é variável
+    let b = m.index, prof = 0;
+    while (b < t.length) {
+      const c = t[b];
+      if (c === '\\') { const k = t.slice(b).match(/^\\[a-zA-Z]+|^\\./); b += k ? k[0].length : 1; continue; }
+      if (c === '{') prof++; else if (c === '}') { if (!prof) break; prof--; }
+      else if (!prof) { if (/[À-ú]/.test(c)) break; if (/[a-zA-Z]/.test(c)) { if (/[a-zA-ZÀ-ú]/.test(t[b + 1] || '')) break; if (/[aeoAEO]/.test(c) && /\s/.test(t[b - 1] || '') && /\s/.test(t[b + 1] || '')) break; } else if (!/[\d+\-=()^_.,/ <>|]/.test(c)) break; }
+      b++;
+    }
+    if (prof) { out += t.slice(pos, m.index + m[0].length); pos = m.index + m[0].length; continue; } // chave aberta: não arrisca
+    while (b > a && /[ ,.\-]/.test(t[b - 1])) b--;
+    out += `${t.slice(pos, a)}$${t.slice(a, b)}$`; pos = b; re.lastIndex = b;
+  }
+  return out + t.slice(pos);
+}
+const COLA = /(^|[\s(])(de|em|com|por|para|são|tem|têm|os|as|dos|das|entre|até|mais|menos|cada|nos|nas|há|tinha|custa|apenas|somente|número|números|página|nível)(\d)/gi, COLA2 = /(\d)(horas?|minutos?|reais|alunos?|metros|dias|anos|pessoas|quadrados|triângulos|números|litros|centímetros|quilômetros|moedas|cartões|bolas|questões|vezes)(?![a-zà-ú])/g;
+/** Texto arrumado (fora das fórmulas). Não muda palavra nem número. */
+function arrumaTexto(t) {
+  if (!t) return t;
+  return Formulas.tokens(String(t)).map((k) => (k.t === 'math' ? (k.display ? `$$${k.v}$$` : `$${k.v}$`) : texSolto(k.v).replace(COLA, '$1$2 $3').replace(COLA2, '$1 $2').replace(/([a-zà-ú]{2})([,;])([A-Za-zÀ-ú]{2})/g, '$1$2 $3').replace(/(\S) {2,}(?=\S)/g, '$1 '))).join('');
+}
+const Formulas = {
+  tokens(text, cru) {
+    let s = String(text ?? ''); const out = []; if (!cru && s.includes('\\') && !s.includes('$')) s = texSolto(s);
+    const re = /\\\$|(?:R|US|A|C)\$(?=\s*\d)|\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|\$((?:\\.|[^$\\\n]|\n(?!\n))+?)\$/g;
+    let last = 0, m;
+    const push = (v) => { if (!v) return; const p = out[out.length - 1]; if (p && p.t === 'text') p.v += v; else out.push({ t: 'text', v }); };
+    while ((m = re.exec(s))) {
+      push(s.slice(last, m.index));
+      last = re.lastIndex;
+      const d = m[1] ?? m[2], i = m[3] ?? m[4];
+      if (d !== undefined) out.push({ t: 'math', v: d.trim(), display: true });
+      else if (i !== undefined) out.push({ t: 'math', v: i.trim(), display: false });
+      else push(m[0] === '\\$' ? '$' : m[0]);
+    }
+    push(s.slice(last));
+    return out;
+  }
+};
+return { assunto: assuntoLocal, canonico: assuntoCanonico, arruma: arrumaTexto, sem: semAcento, nomes: ASSUNTO_REGRAS.map((r) => r.nomes[0]) };
+})();
+/** Assuntos que o banco já usa, no formato que as regras esperam. */
+function assuntosUsados_(all) {
+  const m = new Map(); all.forEach(function (q) { if (!q.assunto) return; const k = RegrasTexto_.sem(q.assunto); if (m.has(k)) m.get(k).c++; else m.set(k, { nome: q.assunto, c: 1 }); }); return m;
+}
+function arrumaQ_(q) {
+  const f = RegrasTexto_.arruma, alts = {}; ['A', 'B', 'C', 'D', 'E'].forEach(function (k) { alts[k] = f(q.alternativas[k] || ''); });
+  return { enunciado: f(q.enunciado), solucao: f(q.solucao), itens: q.itens.map(function (i) { return { letra: i.letra, texto: f(i.texto) }; }), alternativas: alts };
+}
+const PEDIDO_ = /\?|\b(?:calcul|determin|encontr|mostr|prov|expli[cq]|justifi[cq]|complet|escrev|desenh|ache|pint|quant[ao]s?\b|qual\b|quais\b|(?:d[êe]|diga|descubra|obtenha|verifique|resolva|compare|indique|marque|considere)\b)/i;
+const RESOLVE_ = /\b(?:portanto|logo,|assim,|conclu[íi]mos|temos que|segue que|segue-se|de fato|a resposta [ée]|alternativa correta|resposta:)/i;
+const nAlts_ = function (q) { return ['A', 'B', 'C', 'D', 'E'].filter(function (k) { return String(q.alternativas[k] || '').trim(); }).length; };
+/** Tem cara de questão de prova: alternativas, ou itens que pedem alguma coisa. */
+function estruturaForte_(q) { return nAlts_(q) >= 3 || (q.itens.length >= 2 && PEDIDO_.test(q.itens.map(function (i) { return i.texto; }).join(' ')) && !RESOLVE_.test(q.itens.map(function (i) { return i.texto; }).join(' '))); }
+/** Questão clara, que as regras resolvem sem perguntar à IA. */
+function questaoClara_(q, cue, querAssunto) {
+  if (cue || (querAssunto && !q.assunto)) return false;
+  const e = String(q.enunciado || '').trim(), t = [e].concat(q.itens.map(function (i) { return i.texto; })).join(' ').trim(), figAlt = q.figuras.concat(q.figPendentes ? q.figPendentes.lista : []).some(function (f) { return f.papel === 'alternativa'; });
+  if (t.length < 25 || t.length > 6000 || /[\uFFFD□▯]/.test(t) || (t.match(/[a-zà-ú]{3,}/gi) || []).length < 4) return false;
+  if (nAlts_(q) >= 4 || figAlt) return true;
+  if (q.tipo === 'objetiva' || nAlts_(q)) return false;
+  return !RESOLVE_.test(t) && PEDIDO_.test(t) && !/[a-zà-ú,]-?$/i.test(q.itens.length ? q.itens[q.itens.length - 1].texto.trim() : e);
 }
