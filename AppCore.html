@@ -1,6 +1,9 @@
-<script data-primo="12.4">
+<script data-primo="12.5">
     'use strict';
-    const VERSAO = '11.2';
+    const VERSAO = '12.5';
+    /** A–E existem em toda objetiva; F, G e H só aparecem quando a questão tem. */
+    const LETRAS = 'ABCDEFGH'.split('');
+    const letrasDe = (a) => LETRAS.filter((k) => k < 'F' || String((a || {})[k] || '').trim());
 
     /* =====================================================================
        0. CONJUNTO DE ÍCONES SVG INLINE (CONSISTENTES E LEVES)
@@ -781,7 +784,7 @@
       document.getElementById('mqEnunciado').value = q?.enunciado ?? '';
       document.getElementById('mqTitulo').value = q?.titulo ?? '';
       document.getElementById('mqSolucao').value = q?.solucao ?? '';
-      ['A', 'B', 'C', 'D', 'E'].forEach((k) => { document.getElementById(`mqAlt${k}`).value = q?.alternativas?.[k] ?? ''; });
+      LETRAS.forEach((k) => { document.getElementById(`mqAlt${k}`).value = q?.alternativas?.[k] ?? ''; }); mqAltsVer(q?.gabarito);
 
       document.getElementById('mqTipo').value = q?.tipo || defaults?.tipo || (q && !isObjectiveQuestion(q) ? 'discursiva' : 'objetiva');
       document.getElementById('mqItens').value = (q?.itens || []).map((it) => `${it.letra}) ${it.texto}`).join('\n');
@@ -795,7 +798,7 @@
     };
 
     function updateEditorPreview() {
-      const txt = [document.getElementById('mqEnunciado').value, ...['A', 'B', 'C', 'D', 'E'].map((k) => { const v = document.getElementById(`mqAlt${k}`).value; return v && `(${k}) ${v}`; }), document.getElementById('mqItens').value, document.getElementById('mqSolucao').value].filter(Boolean).join('\n');
+      const txt = [document.getElementById('mqEnunciado').value, ...LETRAS.map((k) => { const v = document.getElementById(`mqAlt${k}`).value; return v && `(${k}) ${v}`; }), document.getElementById('mqItens').value, document.getElementById('mqSolucao').value].filter(Boolean).join('\n');
       const box = document.getElementById('mqPreview'), on = Formulas.has(txt);
       box.style.display = on ? 'block' : 'none'; if (on) box.innerHTML = `<div class="tiny mut">Como vai aparecer</div>${mathHtml(txt)}`;
     }
@@ -806,7 +809,14 @@
       return j && p ? { jobId: j.id, pageNum: p.pageNum } : null;
     }
 
-    const ROLE_OPTIONS = [['enunciado', '', 'Enunciado'], ['solucao', '', 'Solução'], ...'ABCDE'.split('').map((l) => ['alternativa', l, `Alternativa ${l}`]), ...'abcdefgh'.split('').map((l) => ['item', l, `Item ${l})`])];
+    /** Mostra F, G e H até a última preenchida (mais: abre a próxima). */
+    function mqAltsVer(gab, mais) {
+      const l = ['F', 'G', 'H'], linha = (k) => document.querySelector(`[data-alt="${k}"]`); let n = Math.max(-1, ...l.map((k, i) => (document.getElementById(`mqAlt${k}`).value.trim() || k === gab ? i : -1)));
+      if (mais) n = Math.max(n, ...l.map((k, i) => (linha(k).style.display !== 'none' ? i : -1))) + 1;
+      l.forEach((k, i) => { linha(k).style.display = i <= n ? '' : 'none'; }); document.getElementById('mqMaisAlt').style.display = n >= 2 ? 'none' : ''; if (mais) document.getElementById(`mqAlt${l[Math.min(n, 2)]}`).focus();
+    }
+    ACTIONS.mqMaisAlt = () => mqAltsVer('', true);
+    const ROLE_OPTIONS = [['enunciado', '', 'Enunciado'], ['solucao', '', 'Solução'], ...LETRAS.map((l) => ['alternativa', l, `Alternativa ${l}`]), ...'abcdefgh'.split('').map((l) => ['item', l, `Item ${l})`])];
     const roleSelectHtml = (f) => ROLE_OPTIONS.map(([p, r, t]) => `<option value="${p}|${r}" ${f.papel === p && (f.ref || '') === r ? 'selected' : ''}>${t}</option>`).join('');
 
     function renderEditFigs() {
@@ -1888,7 +1898,7 @@
           if (state.user) state.user.hasPassword = true;
           document.getElementById('myPassCur').value = '';
           document.getElementById('myPassNew').value = '';
-          toast('Senha atualizada com sucesso!', 'ok');
+          toast('Senha atualizada. Os outros aparelhos foram desconectados.', 'ok', 6000);
         } catch (err) {
           toast(err.message, 'err');
         }
@@ -2105,7 +2115,7 @@
         if (sa) {
           document.getElementById('mqEnunciado').value = sa.enunciado;
           document.getElementById('mqTipo').value = 'objetiva';
-          ['A', 'B', 'C', 'D', 'E'].forEach((k) => { document.getElementById(`mqAlt${k}`).value = sa.alternativas[k] || ''; });
+          LETRAS.forEach((k) => { document.getElementById(`mqAlt${k}`).value = sa.alternativas[k] || ''; }); mqAltsVer();
           toast('Alternativas separadas do enunciado.', 'ok'); return;
         }
         toast('Não encontrei itens a), b)… nem alternativas A)–D) no enunciado.', 'warn');
@@ -2129,11 +2139,7 @@
             enunciado: document.getElementById('mqEnunciado').value.trim(),
             titulo: document.getElementById('mqTitulo').value.trim(),
             solucao: document.getElementById('mqSolucao').value.trim(),
-            alternativas: {
-              A: document.getElementById('mqAltA').value.trim(), B: document.getElementById('mqAltB').value.trim(),
-              C: document.getElementById('mqAltC').value.trim(), D: document.getElementById('mqAltD').value.trim(),
-              E: document.getElementById('mqAltE').value.trim()
-            },
+            alternativas: Object.fromEntries(LETRAS.map((k) => [k, document.getElementById(`mqAlt${k}`).value.trim()]).filter(([k, v]) => k < 'F' || v)),
             tipo: document.getElementById('mqTipo').value,
             itens: document.getElementById('mqTipo').value === 'discursiva' ? parseItens(document.getElementById('mqItens').value) : [],
             figuras: state.editFigs.map((f, i) => f.dataUrl

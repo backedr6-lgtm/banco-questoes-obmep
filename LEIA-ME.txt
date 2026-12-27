@@ -1,4 +1,11 @@
-PRIMO (antes, Central de Simulados) - versão 12.4 (Google Apps Script)
+PRIMO (antes, Central de Simulados) - versão 12.5 (Google Apps Script)
+
+NOVO NA 12.5 (troque Codigo, Views, AppCore, PdfFigures e ExamCards)
+ALTERNATIVAS: a questão pode ter de 3 a 8 (A até H). No editor, use "Adicionar alternativa". O cartão ganha as letras a mais sozinho; com mais de 5, vai um por folha e até 60 questões.
+SENHA: trocar a senha desconecta os outros aparelhos.
+CHAVE DA IA: agora vai no cabeçalho também ao listar os modelos.
+AJUSTES: professor e leitor não recebem mais chave, endereço nem nome dos modelos.
+VERSÃO: o diagnóstico mostra a versão certa, e o app avisa também quando todos os arquivos são antigos.
 
 NOVO NA 12.4 (de quem já está na 12.3: Codigo, Views, AppCore e PdfFigures; de quem está na 12, 12.1 ou 12.2, os mesmos quatro)
 GABARITO: a letra é lida junto com a solução, mesmo quando "ALTERNATIVA C" vem na linha de baixo ou só no fim do texto, e vai para a mesma questão que recebeu a solução.

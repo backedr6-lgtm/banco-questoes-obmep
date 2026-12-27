@@ -131,16 +131,18 @@ function apiSaveAppId(token, req) {
   return appId_();
 }
 
-const APP_VERSAO = '12.4';
+/** Letras possíveis. A–E existem em toda questão objetiva; F, G e H só aparecem quando a questão tem. */
+const LETRAS_ = 'ABCDEFGH'.split('');
+function letras_(a) { return LETRAS_.filter(function (k) { return k < 'F' || String((a || {})[k] || '').trim(); }); }
+const APP_VERSAO = '12.5';
 /** Versão esperada de cada arquivo: o que não mudou continua com a marca antiga e não precisa ser trocado. */
-const ARQ_VERSAO = { Index: '11.0', Styles: '12.0', Views: '12.4', AppCore: '12.4', PdfFigures: '12.4', ExamCards: '12.0' };
+const ARQ_VERSAO = { Index: '11.0', Styles: '12.0', Views: '12.5', AppCore: '12.5', PdfFigures: '12.5', ExamCards: '12.5' };
 /** Quais arquivos ainda são de outra versão. Sem marca em nenhum, não acusa nada. */
 function arquivosVersao_(txt) {
   const v = {}, ler = function (n, fn) { try { const m = (txt ? txt[n] : fn()).match(/data-primo="([^"]+)"/); v[n] = m ? m[1] : 'antiga'; } catch (e) { v[n] = 'faltando'; } };
   ler('Index', function () { return HtmlService.createTemplateFromFile('Index').getRawContent(); });
   ['Styles', 'Views', 'AppCore', 'PdfFigures', 'ExamCards'].forEach(function (n) { ler(n, function () { return HtmlService.createHtmlOutputFromFile(n).getContent(); }); });
-  const k = Object.keys(v), algum = k.some(function (n) { return v[n] === ARQ_VERSAO[n]; });
-  return { v: v, ruins: algum || k.some(function (n) { return v[n] === 'faltando'; }) ? k.filter(function (n) { return v[n] !== ARQ_VERSAO[n]; }) : [] };
+  return { v: v, ruins: Object.keys(v).filter(function (n) { return v[n] !== ARQ_VERSAO[n]; }) };
 }
 function paginaIncompleta_(ruins) {
   return HtmlService.createHtmlOutput('<!DOCTYPE html><html lang="pt-BR"><body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#17342b;color:#eef4ea;font:18px/1.55 system-ui,sans-serif"><main style="max-width:560px;padding:32px"><h1 style="font-size:32px;line-height:1.1;margin:0 0 14px">Falta trocar ' + (ruins.length === 1 ? 'um arquivo' : ruins.length + ' arquivos') + '</h1><p>O Código já é da versão ' + APP_VERSAO + ', mas estes ainda são de outra versão:</p><p style="font-size:22px;font-weight:700;color:#ffe07a">' + ruins.join('<br>') + '</p><p>Cole o conteúdo novo em cada um, salve e publique de novo em Implantar, Gerenciar implantações, lápis, Nova versão. Seus dados estão intactos.</p></main></body></html>')
@@ -761,6 +763,14 @@ function apiLogout(token) {
   return { ok: true };
 }
 
+/** Encerra as sessões de uma pessoa; menos: token que continua valendo (o de quem está trocando a própria senha). */
+function encerraSessoes_(email, menos) {
+  const alvo = normalizeEmail_(email), fica = menos ? hashSha256_(menos) : '', sh = ensureSheet_(getSpreadsheet_(), SHEET_NAMES.SESSIONS, HEADERS[SHEET_NAMES.SESSIONS]), n = sh.getLastRow() - 1; if (n < 1) return 0;
+  const fora = []; sh.getRange(2, 1, n, 2).getValues().forEach(function (r, i) { if (normalizeEmail_(r[1]) === alvo && String(r[0]) !== fica) fora.push({ h: String(r[0]), i: i + 2 }); });
+  fora.slice().reverse().forEach(function (x) { delRows_(sh, x.i, 1); });
+  fora.forEach(function (x) { try { CacheService.getScriptCache().remove('sess_' + x.h); } catch (e) {} });
+  return fora.length;
+}
 function apiChangeMyPassword(token, senhaAtual, novaSenha) {
   const user = requireAuth_(token);
   const nova = String(novaSenha || '');
@@ -782,8 +792,9 @@ function apiChangeMyPassword(token, senhaAtual, novaSenha) {
     sh.getRange(fresh.rowIndex, 5).setValue(hashPassword_(nova, salt));
     sh.getRange(fresh.rowIndex, 6).setValue(salt);
     sh.getRange(fresh.rowIndex, 7).setValue('');
-    logAction_(user.email, 'TROCA_SENHA', 'Própria senha atualizada');
-    return { ok: true };
+    const saiu = encerraSessoes_(user.email, token); esqueceUsr_(user.email);
+    logAction_(user.email, 'TROCA_SENHA', 'Própria senha atualizada; ' + saiu + ' outra(s) sessão(ões) encerrada(s)');
+    return { ok: true, saiu: saiu };
   });
 }
 
@@ -830,6 +841,7 @@ function apiSaveUser(token, payload) {
       sh.getRange(existing.rowIndex, 1, 1, 7).setValues([[
         email, nome, papel, ativo ? 'SIM' : 'NAO', hash, salt, ''
       ]]);
+      if (novaSenha || !ativo) encerraSessoes_(email, email === admin.email ? token : '');
       esqueceUsr_(email); logAction_(admin.email, 'USER_EDIT', email + ' (' + papel + ', ativo=' + ativo + ')');
     } else {
       sh.appendRow([
@@ -856,7 +868,7 @@ function apiDeleteUser(token, targetEmailRaw) {
     const ts = ensureSheet_(ss, SHEET_NAMES.TURMAS, HEADERS[SHEET_NAMES.TURMAS]);
     getAllTurmasServer_().forEach((t) => { if (t.criadoPor !== targetEmail && !t.acesso[targetEmail]) return; if (t.criadoPor === targetEmail) t.criadoPor = admin.email; delete t.acesso[targetEmail]; writeTurma_(ts, t); });
     delRows_(sh, existing.rowIndex, 1);
-    esqueceUsr_(targetEmail); logAction_(admin.email, 'USER_DELETE', targetEmail);
+    encerraSessoes_(targetEmail, ''); esqueceUsr_(targetEmail); logAction_(admin.email, 'USER_DELETE', targetEmail);
     return getAllUserRows_(sh).map(toPublicUser_);
   });
 }
@@ -895,16 +907,25 @@ function getServerSettings_() {
   return { merged, apiKey, hasKey: Boolean(apiKey), keyPreview };
 }
 
-function getPublicSettings_() {
+function getPublicSettings_(papel) {
   const s = getServerSettings_();
+  if (papel !== 'admin') {
+    // para os demais, só o que a leitura de PDF no navegador precisa: nada de chave, endereço ou nome de modelo
+    const o = { provider: s.merged.provider, aiConfigured: isAiConfigured_(s.merged, s.apiKey), extrasImagem: nExtrasImagem_(s.merged) };
+    ['paralelo', 'p2Papel', 'cropScale', 'autoDetectFigures', 'disableFontFace', 'useSystemFonts', 'discardBadText', 'concurrency', 'scaleRead', 'jpegQuality', 'cmapUrl', 'stdFontUrl'].forEach(function (k) { o[k] = s.merged[k]; });
+    return o;
+  }
   return Object.assign({}, s.merged, {
     hasKey: s.hasKey,
     keyPreview: s.keyPreview,
+    extrasImagem: nExtrasImagem_(s.merged),
     p2HasKey: !!getScriptProps_().getProperty(PROP_AI_KEY2),
     p3HasKey: !!getScriptProps_().getProperty(PROP_AI_KEY3),
     aiConfigured: isAiConfigured_(s.merged, s.apiKey)
   });
 }
+
+function nExtrasImagem_(cfg) { return [2, 3].filter(function (p) { return cfg['p' + p + 'Url'] && cfg['p' + p + 'Modelos']; }).length; }
 
 /** Sem a chave principal, mas com um provedor extra completo. */
 function aiSoExtra_(cfg) { const p = getScriptProps_(); return Boolean((cfg.p2Url && p.getProperty(PROP_AI_KEY2) && (cfg.p2Modelos || cfg.p2Texto)) || (cfg.p3Url && p.getProperty(PROP_AI_KEY3) && (cfg.p3Modelos || cfg.p3Texto))); }
@@ -915,8 +936,7 @@ function isAiConfigured_(cfg, apiKey) {
 }
 
 function apiGetSettings(token) {
-  requireAuth_(token);
-  return getPublicSettings_();
+  return getPublicSettings_(requireAuth_(token).papel);
 }
 
 function apiSaveSettings(token, payload) {
@@ -969,7 +989,7 @@ function apiSaveSettings(token, payload) {
   }
 
   logAction_(admin.email, 'SETTINGS_SAVE', 'provider=' + next.provider);
-  return getPublicSettings_();
+  return getPublicSettings_('admin');
 }
 
 function fetchWithRetryGas_(url, options, retries) {
@@ -1056,7 +1076,7 @@ function aiPool_(merged, apiKey) {
   let c = safeJsonParse_(props.getProperty(PROP_AI_MODELS), null);
   if (!c || !c.ids || Date.now() - c.em > 24 * 3600 * 1000) {
     try {
-      const data = JSON.parse(fetchWithRetryGas_('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(apiKey), { method: 'get' }, 1).getContentText());
+      const data = JSON.parse(fetchWithRetryGas_('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', { method: 'get', headers: { 'x-goog-api-key': apiKey } }, 1).getContentText());
       const ids = (data.models || []).filter(function (m) { return (m.supportedGenerationMethods || []).includes('generateContent'); }).map(function (m) { return String(m.name || '').replace(/^models\//, ''); })
         .filter(function (id) { return /^(gemini-[\d.]+-(flash|pro)|gemma-)/i.test(id) && !/(embed|tts|audio|live|image|veo|robotics|computer|transcribe|thinking|omni)/i.test(id); });
       if (ids.length) { c = { em: Date.now(), ids: ids }; props.setProperty(PROP_AI_MODELS, JSON.stringify(c)); }
@@ -1307,8 +1327,8 @@ function autoPickModel_(merged, apiKey, tier, force) {
   const key = tier === 'pro' ? 'CS_AUTO_MODEL_PRO' : 'CS_AUTO_MODEL_FAST';
   const saved = props.getProperty(key);
   if (saved && !force) return saved;
-  const url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200&key=' + encodeURIComponent(apiKey);
-  const data = JSON.parse(fetchWithRetryGas_(url, { method: 'get' }, 1).getContentText());
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200';
+  const data = JSON.parse(fetchWithRetryGas_(url, { method: 'get', headers: { 'x-goog-api-key': apiKey } }, 1).getContentText());
   const ok = (data.models || [])
     .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
     .map((m) => String(m.name || '').replace(/^models\//, ''))
@@ -1350,10 +1370,9 @@ function apiListModels(token) {
     let pageToken = '';
     let pages = 0;
     do {
-      let url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=' +
-        encodeURIComponent(apiKey);
+      let url = 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=100';
       if (pageToken) url += '&pageToken=' + encodeURIComponent(pageToken);
-      const resp = fetchWithRetryGas_(url, { method: 'get' }, 1);
+      const resp = fetchWithRetryGas_(url, { method: 'get', headers: { 'x-goog-api-key': apiKey } }, 1);
       const data = JSON.parse(resp.getContentText());
       models = models.concat((data.models || [])
         .filter((m) => Array.isArray(m.supportedGenerationMethods) &&
@@ -1446,7 +1465,7 @@ function normalizeFigList_(list) {
     if (typeof f === 'string') f = f.startsWith('data:image/') ? { dataUrl: f } : { fileId: f };
     const papel = FIG_PAPEIS.includes(String(f.papel || '').toLowerCase()) ? String(f.papel).toLowerCase() : 'enunciado';
     let ref = String(f.ref || '').trim();
-    ref = papel === 'alternativa' ? ref.toUpperCase().replace(/[^A-E]/g, '').slice(0, 1) : papel === 'item' || papel === 'solucao' ? ref.toLowerCase().replace(/[^a-j]/g, '').slice(0, 1) : '';
+    ref = papel === 'alternativa' ? ref.toUpperCase().replace(/[^A-H]/g, '').slice(0, 1) : papel === 'item' || papel === 'solucao' ? ref.toLowerCase().replace(/[^a-j]/g, '').slice(0, 1) : '';
     const dataUrl = typeof (f.dataUrl || f.data || f.src) === 'string' && String(f.dataUrl || f.data || f.src).startsWith('data:image/') ? String(f.dataUrl || f.data || f.src) : '';
     const fileId = String(f.fileId || f.id || '').trim();
     if (!dataUrl && !fileId) return;
@@ -1529,9 +1548,7 @@ function rowToQuestion_(r, rowIndex) {
   let figuras = normalizeFigList_(safeJsonParse_(r[17], []));
   if (!figuras.length && legacyFig) figuras = [{ fileId: legacyFig, papel: 'enunciado', ref: '', ordem: 1 }];
   figuras.forEach((f) => { delete f.dataUrl; });
-  const alternativas = {
-    A: String(alts.A || ''), B: String(alts.B || ''), C: String(alts.C || ''), D: String(alts.D || ''), E: String(alts.E || '')
-  };
+  const alternativas = normalizeAlternatives_(alts);
   const itens = normalizeItens_(safeJsonParse_(r[19], []));
   const hasAlt = Object.values(alternativas).some((v) => v.trim()) || figuras.some((f) => f.papel === 'alternativa');
   const tipoRaw = String(r[18] || '').trim().toLowerCase();
@@ -1706,7 +1723,7 @@ function apiGetWorkspaceData(token) {
   const ss = getSpreadsheet_();
   const questions = getAllQuestionsServer_().map(stripRowIndex_);
   const simulados = getAllExamsServer_(user);
-  const settings = getPublicSettings_();
+  const settings = getPublicSettings_(user.papel);
   const payload = {
     user: toPublicUser_(user),
     questions,
@@ -1772,11 +1789,7 @@ function apiSaveQuestion(token, qObj) {
 }
 
 function buildQuestion_(raw, id, user, existing, now) {
-  const alternativas = {
-    A: String(raw.alternativas?.A || '').trim(), B: String(raw.alternativas?.B || '').trim(),
-    C: String(raw.alternativas?.C || '').trim(), D: String(raw.alternativas?.D || '').trim(),
-    E: String(raw.alternativas?.E || '').trim()
-  };
+  const alternativas = normalizeAlternatives_(raw.alternativas);
   const itens = normalizeItens_(raw.itens);
   let tipo = String(raw.tipo || '').toLowerCase();
   if (tipo !== 'objetiva' && tipo !== 'discursiva') {
@@ -1791,7 +1804,7 @@ function buildQuestion_(raw, id, user, existing, now) {
     numero: String(raw.numero || '').trim(),
     assunto: String(raw.assunto || '').trim(),
     status: raw.status === 'revisar' ? 'revisar' : 'ok',
-    gabarito: /^[A-E]$/i.test(String(raw.gabarito || '')) ? String(raw.gabarito).toUpperCase() : '',
+    gabarito: /^[A-H]$/i.test(String(raw.gabarito || '')) ? String(raw.gabarito).toUpperCase() : '',
     enunciado: String(raw.enunciado || '').trim(),
     solucao: String(raw.solucao || '').trim(),
     titulo: String(raw.titulo || '').trim().slice(0, 200),
@@ -2128,6 +2141,8 @@ function writeQuestionRowsBulk_(sh, qs) {
   return l.length;
 }
 
+/** F, G e H só valem como resposta se a questão tem essa alternativa (evita ler um "F" de falso como letra). */
+function temLetra_(q, l) { return l < 'F' || !!String((q.alternativas || {})[l] || '').trim() || q.figuras.concat(q.figPendentes ? q.figPendentes.lista : []).some(function (f) { return f.papel === 'alternativa' && f.ref === l; }); }
 function applyGabaritosCore_(user, criteria, gabaritos) {
   const list = Array.isArray(gabaritos) ? gabaritos : [];
   if (!list.length) return { matched: 0, updated: [] };
@@ -2142,7 +2157,7 @@ function applyGabaritosCore_(user, criteria, gabaritos) {
   list.forEach((g) => {
     const num = normNum_(g.numero);
     const letra = String(g.letra || '').trim().toUpperCase();
-    if (!num || !/^[A-E]$/.test(letra)) return;
+    if (!num || !/^[A-H]$/.test(letra)) return;
     const nv = nivelDe(g.nivel) || nivel;
     const acha = (f, n) => all.filter((q) =>
       q.tipo !== 'discursiva' && idents_(q).some((t) => chave(t.fonte) === fonte && String(t.ano).trim() === ano && n(nivelDe(t.nivel)) && normNum_(t.numero) === num && f(String(t.fase || '').trim()))
@@ -2152,7 +2167,7 @@ function applyGabaritosCore_(user, criteria, gabaritos) {
     // sem o mesmo nível dos dois lados, só vale se uma única questão servir
     const outros = certo.length ? [] : noNivel((n) => !nv || !n);
     const target = certo[0] || (outros.length === 1 ? outros[0] : null);
-    if (target) updated.push({ id: target.id, gabarito: letra });
+    if (target && temLetra_(target, letra)) updated.push({ id: target.id, gabarito: letra });
   });
   if (!updated.length) return { matched: 0, updated: [] };
   const atual = {}; all.forEach((q) => { atual[q.id] = q.gabarito; });
@@ -2598,14 +2613,14 @@ function extractDriveFileId_(input) {
 function normalizeAlternatives_(raw) {
   const out = { A: '', B: '', C: '', D: '', E: '' };
   if (!raw) return out;
-  const letters = ['A', 'B', 'C', 'D', 'E'];
+  const letters = LETRAS_;
   if (Array.isArray(raw)) {
     raw.forEach((item, idx) => {
-      if (typeof item === 'string' && letters[idx]) {
+      if (typeof item === 'string' && letters[idx] && (idx < 5 || item.trim())) {
         out[letters[idx]] = item.trim();
       } else if (item && typeof item === 'object') {
-        const key = String(item.letra || item.letter || letters[idx] || '').toUpperCase().replace(/[^A-E]/g, '');
-        if (key) out[key] = String(item.texto || item.text || item.conteudo || '').trim();
+        const key = String(item.letra || item.letter || letters[idx] || '').toUpperCase().replace(/[^A-H]/g, '');
+        const v = String(item.texto || item.text || item.conteudo || '').trim(); if (key && (key < 'F' || v)) out[key[0]] = v;
       }
     });
     return out;
@@ -2613,7 +2628,7 @@ function normalizeAlternatives_(raw) {
   if (typeof raw === 'object') {
     letters.forEach((k) => {
       const val = raw[k] !== undefined ? raw[k] : raw[k.toLowerCase()];
-      if (val !== undefined && val !== null) out[k] = String(val).trim();
+      if (val !== undefined && val !== null && (k < 'F' || String(val).trim())) out[k] = String(val).trim();
     });
   }
   return out;
@@ -2646,7 +2661,7 @@ function normalizeImportedQuestion_(raw, creatorEmail) {
     numero: String(raw.numero || raw.num || raw.number || '').trim(),
     assunto: String(raw.assunto || raw.tema || raw.topico || raw.topic || raw.subject || '').trim(),
     status,
-    gabarito: /^[A-E]$/.test(rawGab) ? rawGab : '',
+    gabarito: /^[A-H]$/.test(rawGab) ? rawGab : '',
     enunciado,
     solucao: String(raw.solucao || raw.resolucao || raw.solution || '').trim(),
     titulo: String(raw.titulo || raw.title || '').trim(),
@@ -3830,7 +3845,7 @@ function importPrompt_(job, pages) {
     '- "numero": só o número (dígitos). O número da questão, mesmo dentro de quadrado ou círculo, é texto e NUNCA uma figura.\n' +
     '- Discursiva só com itens: se a questão tiver apenas a), b), c)… e nenhum texto antes do item a), deixe "enunciado": "" (vazio). Não invente enunciado e não escreva "ver itens".\n' +
     '- Os itens a), b), c)… nunca ficam dentro do "enunciado": cada um vai em "itens" com a sua "letra". O texto antes do item a) é o enunciado.\n' +
-    '- Objetiva: as alternativas (A)–(E) vão em "alternativas", nunca dentro do enunciado. "tipo": "objetiva" se houver alternativas; senão "discursiva".\n' +
+    '- Objetiva: as alternativas (A), (B), (C)… vão em "alternativas", nunca dentro do enunciado. Copie todas as que existirem, de A até H; se a prova tem só quatro, não invente a quinta. "tipo": "objetiva" se houver alternativas; senão "discursiva".\n' +
     '- Matemática: toda expressão (fração, raiz, potência, índice, equação, sistema, fórmula em linha ou destacada) é TEXTO e vai em LaTeX entre cifrões: $\\frac{a+b}{c-d}$, $\\sqrt{2}$, $x_1^2$, $\\overline{AB}$, $90^\\circ$, $\\begin{cases}x+y=5\\\\x-y=1\\end{cases}$. Transcreva todas, mesmo as desenhadas como imagem. Números soltos e unidades (12 cm) ficam fora dos cifrões; dinheiro continua "R$ 10,00". No JSON, cada barra do LaTeX é escrita dobrada (\\\\frac). Expressão nunca é "figura".' + banco + '\n\n' +
     'Regras das SOLUÇÕES:\n' +
     '- "titulo": título da questão a que a solução se refere, sem a palavra "Solução". "numero": se houver. "texto": a resolução completa, com as mesmas regras de matemática.\n' +
@@ -3839,7 +3854,7 @@ function importPrompt_(job, pages) {
     'Regras das FIGURAS (questões e soluções):\n' +
     '- Figura é desenho, gráfico, tabela desenhada, tabuleiro, malha, relógio, balança, foto… UMA POR ENTRADA. Nunca junte duas figuras diferentes numa entrada só.\n' +
     '- Cada figura leva "pagina" (número da página no PDF) e "caixa": {"x0":..,"y0":..,"x1":..,"y1":..} em milésimos (0–1000) da largura (x) e da altura (y) DESSA página, cobrindo a figura inteira com seus rótulos e sem pegar o texto do enunciado.\n' +
-    '- "papel": "enunciado", "alternativa" ou "item" (nas questões); ref = letra da alternativa (A–E) ou do item (a, b, c…). Nas soluções, "papel": "solucao".\n' +
+    '- "papel": "enunciado", "alternativa" ou "item" (nas questões); ref = letra da alternativa (A, B, C…) ou do item (a, b, c…). Nas soluções, "papel": "solucao".\n' +
     '- Quando as alternativas forem desenhos (ex.: cinco relógios), cada alternativa é uma figura separada com papel "alternativa" e a sua letra, e o texto dessa alternativa fica "".\n' +
     '- Logotipos, cabeçalho, rodapé, quadros de nome/nota, número da questão e expressões matemáticas NÃO são figuras.\n' +
     '- "area": caixa aproximada da questão inteira na página (mesmo formato) e "pagina" da questão.\n' +
@@ -3935,7 +3950,7 @@ function pendingFigs_(rawFigs, area, pages, forcePapel, escopo) {
     if (papel === 'enunciado' && isNumberLike_(box, area)) return;
     const pg = Number(f.pagina);
     let ref = String(f.ref || '').trim();
-    ref = papel === 'alternativa' ? ref.toUpperCase().replace(/[^A-E]/g, '').slice(0, 1) : papel === 'item' ? ref.toLowerCase().replace(/[^a-j]/g, '').slice(0, 1) : '';
+    ref = papel === 'alternativa' ? ref.toUpperCase().replace(/[^A-H]/g, '').slice(0, 1) : papel === 'item' ? ref.toLowerCase().replace(/[^a-j]/g, '').slice(0, 1) : '';
     out.push({ pagina: pages.indexOf(pg) >= 0 ? pg : pages[0], caixa: box, papel: papel, ref: ref, escopo: escopo });
   });
   return out;
@@ -3970,7 +3985,7 @@ function questionToSolution_(raw) {
     if (x) partes.push(l + ') ' + x);
   });
   const a = raw.alternativas || {};
-  ['A', 'B', 'C', 'D', 'E'].forEach(function (k) { if (String(a[k] || '').trim()) partes.push(k + ') ' + String(a[k]).trim()); });
+  LETRAS_.forEach(function (k) { if (String(a[k] || '').trim()) partes.push(k + ') ' + String(a[k]).trim()); });
   if (String(raw.solucao || '').trim()) partes.push(String(raw.solucao).trim());
   return Object.assign({}, raw, { texto: partes.filter(Boolean).join('\n'), figuras: raw.figuras });
 }
@@ -4022,7 +4037,7 @@ function handleImportResult_(job, res, pages, user) {
     }).filter(function (it) { return it.texto; });
     const altsRaw = raw.alternativas || {};
     let alternativas = {};
-    ['A', 'B', 'C', 'D', 'E'].forEach(function (k) { alternativas[k] = String(altsRaw[k] !== undefined ? altsRaw[k] : (altsRaw[k.toLowerCase()] || '')).trim(); });
+    LETRAS_.forEach(function (k) { const v = String(altsRaw[k] !== undefined ? altsRaw[k] : (altsRaw[k.toLowerCase()] || '')).trim(); if (k < 'F' || v) alternativas[k] = v; });
     const tipoRaw = String(raw.tipo || '').toLowerCase();
     if (!itens.length && !Object.keys(alternativas).some(function (k) { return alternativas[k]; })) {
       if (tipoRaw !== 'objetiva') {
@@ -4030,7 +4045,7 @@ function handleImportResult_(job, res, pages, user) {
         if (sp && sp.parts.filter(function (p) { return p.texto; }).length >= 2) { enunciado = sp.head; itens = sp.parts.filter(function (p) { return p.texto; }); }
       }
       if (!itens.length) {
-        const sa = chainSplit_(enunciado, 'A', 4, 'E');
+        const sa = chainSplit_(enunciado, 'A', 4, 'H');
         if (sa) { enunciado = sa.head; sa.parts.forEach(function (p) { alternativas[p.letra] = p.texto; }); }
       }
     }
@@ -4048,7 +4063,7 @@ function handleImportResult_(job, res, pages, user) {
     list.push(Object.assign({}, qm, {
       numero: numero, titulo: titulo, enunciado: enunciado, alternativas: alternativas, tipo: tipo, itens: itens, figuras: [],
       solucao: String(raw.solucao || '').trim(),
-      gabarito: String(raw.gabarito || '').toUpperCase().replace(/[^A-E]/g, '').slice(0, 1),
+      gabarito: String(raw.gabarito || '').toUpperCase().replace(/[^A-H]/g, '').slice(0, 1),
       status: pend.length ? 'revisar' : statusBase,
       figPendentes: pend.length ? { lista: pend, statusAntes: statusBase } : null,
       originFile: job.nome, originPage: pages.indexOf(pg) >= 0 ? pg : pages[0], importId: job.id
@@ -4088,7 +4103,7 @@ function handleImportResult_(job, res, pages, user) {
   }
 
   let gabMatched = 0;
-  const gabs = rawGabs.filter(function (g) { return g && g.numero && /^[A-Ea-e]$/.test(String(g.letra || '').trim()); });
+  const gabs = rawGabs.filter(function (g) { return g && g.numero && /^[A-Ha-h]$/.test(String(g.letra || '').trim()); });
   if (gabs.length) gabMatched = applyGabaritosCore_(user, m, gabs).matched;
 
   figPend = saved.reduce(function (a, s) { return a + (Number(s._pendAdded) || 0); }, 0);
@@ -4117,7 +4132,7 @@ function agentCfg_() {
 
 function textHash_(q) {
   const a = q.alternativas || {};
-  const t = [q.titulo, q.enunciado, q.solucao, q.tipo].concat((q.itens || []).map(function (i) { return i.letra + i.texto; }), ['A', 'B', 'C', 'D', 'E'].map(function (k) { return a[k] || ''; })).map(function (x) { return String(x || '').replace(/\r/g, '').trim(); }).join('\u0001');
+  const t = [q.titulo, q.enunciado, q.solucao, q.tipo].concat((q.itens || []).map(function (i) { return i.letra + i.texto; }), letras_(a).map(function (k) { return a[k] || ''; })).map(function (x) { return String(x || '').replace(/\r/g, '').trim(); }).join('\u0001');
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
   for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
   h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
@@ -4173,7 +4188,7 @@ function solutionCue_(q, importTipo) {
   if (/^\s*(quest[ãa]o\s*\d+\s*[-–—:.]?\s*)?(solu[çc][ãa]o|resolu[çc][ãa]o)(\s+da\s+quest[ãa]o\s*\d+)?\s*([:\-–—.]|\n)/i.test(e)) return 1;
   if (/^\s*\d\s*[ªa]\s*(solu[çc][ãa]o|resolu[çc][ãa]o)/i.test(e)) return 1;
   if (importTipo === 'solucoes' || heuristicIdentify_(q.originFile, '').tipo === 'solucoes') return 0.6;
-  if (/^\s*((a |as )?(alternativa|resposta|op[çc][ãa]o)\s+(correta\s+)?([ée]|:|\([A-E]\)|[A-E]\b))/i.test(e)) return 0.6;
+  if (/^\s*((a |as )?(alternativa|resposta|op[çc][ãa]o)\s+(correta\s+)?([ée]|:|\([A-H]\)|[A-H]\b))/i.test(e)) return 0.6;
   return 0;
 }
 
@@ -4190,7 +4205,7 @@ function structuralFixes_(q, imp) {
   let itens = q.itens, alts = q.alternativas;
   const nAlt = function (a) { return Object.keys(a).filter(function (k) { return a[k]; }).length; };
   if (!itens.length && !nAlt(alts)) {
-    const sa = chainSplit_(en, 'A', 4, 'E'), si = sa ? null : chainSplit_(en, 'a', 2, 'j');
+    const sa = chainSplit_(en, 'A', 4, 'H'), si = sa ? null : chainSplit_(en, 'a', 2, 'j');
     if (sa && sa.parts.every(function (p) { return p.texto; })) { alts = { A: '', B: '', C: '', D: '', E: '' }; sa.parts.forEach(function (p) { alts[p.letra] = p.texto; }); en = sa.head; why.push('Alternativas estavam dentro do enunciado'); }
     else if (si && si.parts.every(function (p) { return p.texto.length > 3; })) { itens = si.parts; en = si.head; why.push('Itens a), b)… estavam dentro do enunciado'); }
   }
@@ -4212,13 +4227,13 @@ function structuralFixes_(q, imp) {
     if (!q[k[0]] && !fix[k[0]] && (meta[k[0]] || h[k[0]])) { fix[k[0]] = String(meta[k[0]] || h[k[0]]).slice(0, k[1]); why.push('Preenchido: ' + k[0] + ' ' + fix[k[0]]); }
   });
   // gabarito escrito na própria solução
-  const lg = tipo === 'objetiva' ? solGab_([sol, solText_(Object.assign({}, q, { solucao: '' }))].join(' ').trim()).l : '';
+  let lg = tipo === 'objetiva' ? solGab_([sol, solText_(Object.assign({}, q, { solucao: '' }))].join(' ').trim()).l : ''; if (lg && !temLetra_(Object.assign({}, q, { alternativas: alts }), lg)) lg = '';
   if (lg) {
     const l = [lg];
     if (l.length === 1 && !q.gabarito) { fix.gabarito = l[0]; why.push('Gabarito ' + l[0] + ' tirado da solução'); }
     else if (l.length === 1 && q.gabarito !== l[0]) { fix.status = 'revisar'; why.push('Confira: o gabarito é ' + q.gabarito + ', mas a solução diz ' + l[0]); }
   }
-  if (tipo === 'objetiva' && !altFig && n < 4 && q.status !== 'revisar') { fix.status = 'revisar'; why.push('Alternativas faltando'); }
+  if (tipo === 'objetiva' && !altFig && n < (/obmep/i.test(q.fonte) ? 4 : 3) && q.status !== 'revisar') { fix.status = 'revisar'; why.push('Alternativas faltando'); }
   return { fix: fix, motivos: why };
 }
 
@@ -4285,7 +4300,7 @@ function mathWords_(s) { return stripAccents_(semAmbiente_(s).replace(/\\[a-zA-Z
 /** A conversão só vale se nenhum número e nenhuma palavra do texto mudou. */
 function sameText_(a, b) { return mathDigits_(a) === mathDigits_(b) && mathWords_(a).join(' ') === mathWords_(b).join(' '); }
 function allText_(q) {
-  return [q.enunciado, q.solucao].concat(q.itens.map(function (i) { return i.texto; }), ['A', 'B', 'C', 'D', 'E'].map(function (k) { return q.alternativas[k] || ''; })).join(' \n ');
+  return [q.enunciado, q.solucao].concat(q.itens.map(function (i) { return i.texto; }), letras_(q.alternativas).map(function (k) { return q.alternativas[k] || ''; })).join(' \n ');
 }
 /** Ainda há fórmula em texto corrido? (unidades, datas e o que já está em $…$ não contam) */
 function looksMath_(t) {
@@ -4366,7 +4381,7 @@ function latexRules_(text) {
   return sameText_(s, r) ? r : s;
 }
 function latexRulesQ_(q) {
-  const alts = {}; ['A', 'B', 'C', 'D', 'E'].forEach(function (k) { alts[k] = latexRules_(q.alternativas[k]); });
+  const alts = {}; letras_(q.alternativas).forEach(function (k) { alts[k] = latexRules_(q.alternativas[k]); });
   return { enunciado: latexRules_(q.enunciado), solucao: latexRules_(q.solucao), itens: q.itens.map(function (i) { return { letra: i.letra, texto: latexRules_(i.texto) }; }), alternativas: alts };
 }
 
@@ -4378,7 +4393,7 @@ function agentLatex_(qs) {
     const q = qs.find(function (x) { return x.id === n.id; });
     if (!q) return;
     const it = Array.isArray(n.itens) ? n.itens : [], al = n.alternativas || {};
-    const same = sameText_(q.enunciado, n.enunciado || '') && sameText_(q.solucao, n.solucao || '') && it.length === q.itens.length && q.itens.every(function (x, i) { return sameText_(x.texto, it[i].texto || ''); }) && 'ABCDE'.split('').every(function (k) { return sameText_(q.alternativas[k], al[k] || ''); });
+    const same = sameText_(q.enunciado, n.enunciado || '') && sameText_(q.solucao, n.solucao || '') && it.length === q.itens.length && q.itens.every(function (x, i) { return sameText_(x.texto, it[i].texto || ''); }) && letras_(q.alternativas).every(function (k) { return sameText_(q.alternativas[k], al[k] || ''); });
     if (!same) return;
     out[q.id] = { enunciado: String(n.enunciado || '').trim(), solucao: String(n.solucao || '').trim(), itens: q.itens.map(function (x, i) { return { letra: x.letra, texto: String(it[i].texto).trim() }; }), alternativas: normalizeAlternatives_(al) };
   });
@@ -4709,7 +4724,7 @@ function solTokens_(s) {
   (f.match(/[a-z\d()+\-−*\/^_=²³]{4,}/g) || []).forEach(function (m) { if (!/[\d+\-−*\/^=²³]/.test(m)) return; for (let i = 0; i + 4 <= m.length; i++) { const g = m.slice(i, i + 4); if (/[a-z]/.test(g) ? /[\^_=+\-−*\/²³]/.test(g) && !/[a-z]{3}/.test(g) : /[+\-−*\/=^]/.test(g)) o['~' + g] = 1; } });
   return o;
 }
-function solQText_(q) { const a = q.alternativas || {}; return [q.titulo, q.titulo, q.enunciado].concat((q.itens || []).map(function (i) { return i.texto; }), ['A', 'B', 'C', 'D', 'E'].map(function (k) { return a[k] || ''; })).join(' '); }
+function solQText_(q) { const a = q.alternativas || {}; return [q.titulo, q.titulo, q.enunciado].concat((q.itens || []).map(function (i) { return i.texto; }), letras_(a).map(function (k) { return a[k] || ''; })).join(' '); }
 /** Texto da solução: o escrito e o guardado junto com o recorte. */
 function solText_(q) { return [q.solucao].concat((q.figuras || []).filter(function (f) { return f.papel === 'solucao'; }).map(function (f) { return f.txt || ''; })).join(' ').trim(); }
 
@@ -4797,8 +4812,8 @@ function solAssign_(ix, itens, livre, veto) {
 
 const SOL_ROT_ = '(?:[Aa]lte(?:rn|m)ativa|ALTE(?:RN|M)ATIVA|[Oo]p[çc][ãa]o|OP[ÇC][ÃA]O|[Ll]etra|LETRA|[Rr]esposta|RESPOSTA|[Gg]abarito|GABARITO)';
 const SOL_CERTA_ = '(?:\\s+(?:correta|certa|CORRETA|CERTA))?\\s*[:.–—-]?\\s*(?:[éÉ]\\s+)?(?:[aA]\\s+)?(?:(?:da|de)\\s+)?(?:[Aa]lternativa|ALTERNATIVA|[Ll]etra|LETRA|[Oo]p[çc][ãa]o)?\\s*[:–—-]?\\s*[(\\["“\']?\\s*';
-const SOL_INI_ = new RegExp('^\\s*(?:(?:[Ss]olu[çc][ãa]o|SOLU[ÇC][ÃA]O)\\s*(?:da\\s+)?)?(?:N\\s*[1-3]\\s*Q\\s*\\d{1,2}|(?:[Qq]uest[ãa]o|QUEST[ÃA]O)\\s*\\d{1,2}|\\d{1,2})?\\s*[ªº.)–—:-]*\\s*(?:(?:[Ss]olu[çc][ãa]o|SOLU[ÇC][ÃA]O)\\s*[:.–—-]?)?\\s*[(\\[]?\\s*' + SOL_ROT_ + SOL_CERTA_ + '([A-E])(?![A-Za-zÀ-ú0-9])');
-const SOL_NUM_ = /^\s*(?:N\s*[1-3]\s*Q\s*\d{1,2}|(?:[Qq]uest[ãa]o|QUEST[ÃA]O)\s*\d{1,2}|\d{1,2})\s*[ªº.)–—:-]*\s*[(\[]\s*([A-E])\s*[)\]]/;
+const SOL_INI_ = new RegExp('^\\s*(?:(?:[Ss]olu[çc][ãa]o|SOLU[ÇC][ÃA]O)\\s*(?:da\\s+)?)?(?:N\\s*[1-3]\\s*Q\\s*\\d{1,2}|(?:[Qq]uest[ãa]o|QUEST[ÃA]O)\\s*\\d{1,2}|\\d{1,2})?\\s*[ªº.)–—:-]*\\s*(?:(?:[Ss]olu[çc][ãa]o|SOLU[ÇC][ÃA]O)\\s*[:.–—-]?)?\\s*[(\\[]?\\s*' + SOL_ROT_ + SOL_CERTA_ + '([A-H])(?![A-Za-zÀ-ú0-9])');
+const SOL_NUM_ = /^\s*(?:N\s*[1-3]\s*Q\s*\d{1,2}|(?:[Qq]uest[ãa]o|QUEST[ÃA]O)\s*\d{1,2}|\d{1,2})\s*[ªº.)–—:-]*\s*[(\[]\s*([A-H])\s*[)\]]/;
 /**
  * Letra da resposta escrita na solução. firme: está no cabeçalho ("Questão 1 – Alternativa C", mesmo em linhas separadas).
  * No meio do texto só vale quando não há dúvida: "a alternativa A é falsa" não conta, e duas letras diferentes só valem se a última for a conclusão.
@@ -4808,7 +4823,7 @@ function solGab_(txt) {
   const artigo = function (l, resto, rot) { return /^(?:resposta|gabarito)/i.test(rot) && /[AE]/.test(l) && /^\s+(?!(?:[ée]|est[áa]|pois|porque)\b)[a-zà-ú]/.test(resto); }; // "Resposta: A área é 5"
   let m = t.match(SOL_INI_); if (m && !artigo(m[1], t.slice(m[0].length), (m[0].match(new RegExp(SOL_ROT_)) || [''])[0])) return { l: m[1], firme: true };
   m = t.match(SOL_NUM_); if (m) return { l: m[1], firme: true };
-  const re = new RegExp('(' + SOL_ROT_ + ')' + SOL_CERTA_ + '([A-E])(?![A-Za-zÀ-ú0-9])', 'g'), l = []; let x;
+  const re = new RegExp('(' + SOL_ROT_ + ')' + SOL_CERTA_ + '([A-H])(?![A-Za-zÀ-ú0-9])', 'g'), l = []; let x;
   while ((x = re.exec(t))) {
     const fim = t.slice(re.lastIndex), nao = /^\s*["”)\]']?\s*(?:(?:[ée]|est[áa]|fica|era)\s+)?(?:n[ãa]o\b|falsa|incorreta|errada|imposs|descartad|eliminad)/i.test(fim), antes = t.slice(Math.max(0, x.index - 45), x.index);
     if (nao || /(?:n[ãa]o|elimina\w*|descarta\w*|exceto|menos)\s+(?:[ée]\s+)?(?:a\s+)?$/i.test(antes) || artigo(x[2], fim, x[1])) continue;
@@ -4826,13 +4841,13 @@ function solResumo_(t) { const x = String(t || '').replace(/\s+/g, ' ').trim(); 
 function podeGab_(q) { return q.tipo !== 'discursiva' || (/obmep/i.test(q.fonte) && String(q.fase) === '1' && !q.itens.length); }
 /** Gabarito que a solução dá a esta questão ('' = nada a mudar). O que uma pessoa preencheu ou revisou não é trocado. */
 function gabDaSolucao_(q, texto) {
-  if (!podeGab_(q)) return ''; const g = solGab_(texto); if (!g.l || g.l === q.gabarito) return '';
+  if (!podeGab_(q)) return ''; const g = solGab_(texto); if (!g.l || g.l === q.gabarito || !temLetra_(q, g.l)) return '';
   return !q.gabarito || (g.firme && q.revisado.indexOf('h:') !== 0) ? g.l : '';
 }
 /** Questões sem gabarito cuja solução, já no banco, diz a letra; ler: as que só têm imagem. */
 function gabPlano_(all) {
   const tem = [], ler = [];
-  all.forEach(function (q) { if (q.gabarito || !podeGab_(q) || !solTem_(q)) return; const t = solText_(q), l = solGab_(t).l; if (l) tem.push({ q: q, l: l }); else if (q.figuras.some(function (f) { return f.papel === 'solucao'; }) && (t.length < 12 || /^\(sem texto/.test(t) || t.length >= 1490)) ler.push(q.id); });
+  all.forEach(function (q) { if (q.gabarito || !podeGab_(q) || !solTem_(q)) return; const t = solText_(q), l = solGab_(t).l; if (l && temLetra_(q, l)) tem.push({ q: q, l: l }); else if (q.figuras.some(function (f) { return f.papel === 'solucao'; }) && (t.length < 12 || /^\(sem texto/.test(t) || t.length >= 1490)) ler.push(q.id); });
   return { tem: tem, ler: ler };
 }
 function apiGabSolucoes(token) {
@@ -4865,7 +4880,7 @@ function solPlano_(all, revs, certos) {
     const x = pr[q.id], L = x && q.tipo === 'objetiva' ? solLetra_(solText_(q)) : '';
     if (!x) { st[q.id] = { id: q.id, estado: 'semtexto', nota: 0, melhor: '' }; return; }
     st[q.id] = { id: q.id, estado: x.para ? 'mover' : x.duvida ? 'duvida' : x.boa ? 'certa' : 'fraca', nota: Math.round(x.v * 100) / 100, melhor: x.para || x.quer || '', notaMelhor: x.melhor ? Math.round(x.melhor.v * 100) / 100 : 0, top: x.top };
-    if (!x.firme && !x.para && L && /^[A-E]$/.test(q.gabarito) && L !== q.gabarito) { st[q.id].estado = 'duvida'; st[q.id].letra = L; }
+    if (!x.firme && !x.para && L && /^[A-H]$/.test(q.gabarito) && L !== q.gabarito) { st[q.id].estado = 'duvida'; st[q.id].letra = L; }
   });
   return { st: st, by: by, r: r };
 }
@@ -5123,7 +5138,7 @@ function turmasById_() { const m = {}; getAllTurmasServer_().forEach(function (t
 
 /** Aproveitamento (0 a 1) em cada questão da prova. */
 function resHits_(r) {
-  if (r.fase === '1') return r.gab.split('').map(function (g, i) { return /[A-E]/.test(g) ? (r.resp[i] === g ? 1 : 0) : null; });
+  if (r.fase === '1') return r.gab.split('').map(function (g, i) { return /[A-H]/.test(g) ? (r.resp[i] === g ? 1 : 0) : null; });
   return r.ids.map(function (_, i) { let g = 0, t = 0, ok = false; r.cols.forEach(function (c, k) { if (c.q !== i) return; t += c.max; const v = r.pontos[k]; if (v !== null && v !== undefined) { g += Number(v); ok = true; } }); return ok && t ? g / t : null; });
 }
 function provaKey_(r) { return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, r.fase + '|' + stripAccents_(r.prova).trim() + '|' + r.ids.join() + '|' + r.gab, Utilities.Charset.UTF_8)).slice(0, 16); }
@@ -5180,8 +5195,8 @@ function apiSaveResultados(token, req) {
     linhas.forEach(function (l) {
       const nome = safe(l.nome, 80), al = T && T.alunos.find(function (a) { return a.id && (l.alunoId ? a.id === String(l.alunoId) : a.nome === nome); }), fim = [T ? T.id : '', al ? al.id : '']; let row;
       if (fase === '1') {
-        const resp = (Array.isArray(l.resp) ? l.resp : []).map(function (x) { return x === 'dupla' ? '2' : /^[A-E]$/.test(x) ? x : '-'; });
-        const ac = resp.filter(function (x, i) { return /[A-E]/.test(gab[i] || '') && x === gab[i]; }).length;
+        const resp = (Array.isArray(l.resp) ? l.resp : []).map(function (x) { return x === 'dupla' ? '2' : /^[A-H]$/.test(x) ? x : '-'; });
+        const ac = resp.filter(function (x, i) { return /[A-H]/.test(gab[i] || '') && x === gab[i]; }).length;
         row = [agora, titulo, turma, nome, ac, '', resp.join(' '), gab, user.email, '1', pj, ''].concat(fim);
       } else {
         const pts = cols.map(function (c, i) { const v = (l.pontos || [])[i]; return v === '' || v === null || v === undefined || !isFinite(Number(v)) ? null : Math.max(0, Math.min(c.max, Math.round(Number(v) * 100) / 100)); });
@@ -5381,7 +5396,7 @@ function apiAjustaLote(token, mud, motivo) {
       const m = by[q.id]; if (!m) return; const antes = questionToRow_(q); let mudou = false;
       ['enunciado', 'titulo', 'assunto'].forEach(function (k) { if (typeof m[k] === 'string' && m[k].trim() && m[k] !== q[k]) { q[k] = m[k].trim(); mudou = true; } });
       if (Array.isArray(m.itens) && m.itens.length === q.itens.length) { q.itens = q.itens.map(function (it, i) { const x = String(m.itens[i] && m.itens[i].texto || it.texto); if (x !== it.texto) mudou = true; return Object.assign({}, it, { texto: x }); }); }
-      if (m.alternativas) 'ABCDE'.split('').forEach(function (k) { const x = m.alternativas[k]; if (typeof x === 'string' && q.alternativas[k] && x.trim() && x !== q.alternativas[k]) { q.alternativas[k] = x.trim(); mudou = true; } });
+      if (m.alternativas) LETRAS_.forEach(function (k) { const x = m.alternativas[k]; if (typeof x === 'string' && q.alternativas[k] && x.trim() && x !== q.alternativas[k]) { q.alternativas[k] = x.trim(); mudou = true; } });
       if (!mudou) return;
       q.updatedAt = Date.now(); out.push(q); revs.push(revRow_({ q: q, acao: 'corrigir', motivo: String(motivo || 'Conserto em lote'), conf: 1, status: 'aplicada', rows: [antes], after: [q], por: user.email }));
     });
@@ -5547,12 +5562,12 @@ function assuntosUsados_(all) {
   const m = new Map(); all.forEach(function (q) { if (!q.assunto) return; const k = RegrasTexto_.sem(q.assunto); if (m.has(k)) m.get(k).c++; else m.set(k, { nome: q.assunto, c: 1 }); }); return m;
 }
 function arrumaQ_(q) {
-  const f = RegrasTexto_.arruma, alts = {}; ['A', 'B', 'C', 'D', 'E'].forEach(function (k) { alts[k] = f(q.alternativas[k] || ''); });
+  const f = RegrasTexto_.arruma, alts = {}; letras_(q.alternativas).forEach(function (k) { alts[k] = f(q.alternativas[k] || ''); });
   return { enunciado: f(q.enunciado), solucao: f(q.solucao), itens: q.itens.map(function (i) { return { letra: i.letra, texto: f(i.texto) }; }), alternativas: alts };
 }
 const PEDIDO_ = /\?|\b(?:calcul|determin|encontr|mostr|prov|expli[cq]|justifi[cq]|complet|escrev|desenh|ache|pint|quant[ao]s?\b|qual\b|quais\b|(?:d[êe]|diga|descubra|obtenha|verifique|resolva|compare|indique|marque|considere)\b)/i;
 const RESOLVE_ = /\b(?:portanto|logo,|assim,|conclu[íi]mos|temos que|segue que|segue-se|de fato|a resposta [ée]|alternativa correta|resposta:)/i;
-const nAlts_ = function (q) { return ['A', 'B', 'C', 'D', 'E'].filter(function (k) { return String(q.alternativas[k] || '').trim(); }).length; };
+const nAlts_ = function (q) { return LETRAS_.filter(function (k) { return String(q.alternativas[k] || '').trim(); }).length; };
 /** Tem cara de questão de prova: alternativas, ou itens que pedem alguma coisa. */
 function estruturaForte_(q) { return nAlts_(q) >= 3 || (q.itens.length >= 2 && PEDIDO_.test(q.itens.map(function (i) { return i.texto; }).join(' ')) && !RESOLVE_.test(q.itens.map(function (i) { return i.texto; }).join(' '))); }
 /** Questão clara, que as regras resolvem sem perguntar à IA. */

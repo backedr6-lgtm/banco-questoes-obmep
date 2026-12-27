@@ -1,4 +1,4 @@
-<i hidden data-primo="12.4"></i>
+<i hidden data-primo="12.5"></i>
   <!-- ===================================================================
        TELA DE CARREGAMENTO / LOGIN (VALIDADO NO SERVIDOR APPS SCRIPT)
   ==================================================================== -->
@@ -549,7 +549,7 @@
               </div>
               <div class="field">
                 <label for="cNAlt">Alternativas por questão</label>
-                <select id="cNAlt" class="select"><option value="5">5 (A–E)</option><option value="4">4 (A–D)</option></select>
+                <select id="cNAlt" class="select"><option value="5">5 (A–E)</option><option value="3">3 (A–C)</option><option value="4">4 (A–D)</option><option value="6">6 (A–F)</option><option value="7">7 (A–G)</option><option value="8">8 (A–H)</option></select>
               </div>
             </div>
 
@@ -902,7 +902,7 @@
             <label for="mqGabarito">Gabarito</label>
             <select id="mqGabarito" class="select">
               <option value="">Sem gabarito</option>
-              <option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option><option value="E">E</option>
+              <option value="A">A</option><option value="B">B</option><option value="C">C</option><option value="D">D</option><option value="E">E</option><option value="F">F</option><option value="G">G</option><option value="H">H</option>
             </select>
           </div>
         </div>
@@ -927,11 +927,15 @@
           <div class="alt-edit-row"><span class="alt-edit-badge">C</span><input id="mqAltC" class="input" type="text" /></div>
           <div class="alt-edit-row"><span class="alt-edit-badge">D</span><input id="mqAltD" class="input" type="text" /></div>
           <div class="alt-edit-row"><span class="alt-edit-badge">E</span><input id="mqAltE" class="input" type="text" /></div>
+          <div class="alt-edit-row" data-alt="F" style="display:none"><span class="alt-edit-badge">F</span><input id="mqAltF" class="input" type="text" aria-label="Alternativa F" /></div>
+          <div class="alt-edit-row" data-alt="G" style="display:none"><span class="alt-edit-badge">G</span><input id="mqAltG" class="input" type="text" aria-label="Alternativa G" /></div>
+          <div class="alt-edit-row" data-alt="H" style="display:none"><span class="alt-edit-badge">H</span><input id="mqAltH" class="input" type="text" aria-label="Alternativa H" /></div>
+          <div><button type="button" class="btn btn-xs btn-soft" id="mqMaisAlt" data-act="mqMaisAlt">Adicionar alternativa</button></div>
         </div>
         <div class="grid-form" style="grid-template-columns:1fr 2fr">
           <div class="field">
             <label for="mqTipo">Tipo</label>
-            <select id="mqTipo" class="select"><option value="objetiva">Objetiva (A–E)</option><option value="discursiva">Discursiva (com itens)</option></select>
+            <select id="mqTipo" class="select"><option value="objetiva">Objetiva (com alternativas)</option><option value="discursiva">Discursiva (com itens)</option></select>
           </div>
           <div class="field">
             <label for="mqItens">Itens da discursiva — um por linha</label>

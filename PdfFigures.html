@@ -1,4 +1,4 @@
-<script data-primo="12.4">
+<script data-primo="12.5">
     'use strict';
     /* =====================================================================
        4. MOTOR PDF.JS (RENDER VETORIAL SEM QUADRADINHOS ▯)
@@ -486,7 +486,7 @@
         if (cy > orig[1] - h && cy < orig[3] + h && dx <= 12 && b[2] - b[0] < 90) return true;    // ao lado: vértices, medidas
         return false;
       },
-      isAltLabel(r) { return /^\(?[A-Ea-e]\)$/.test(String(r?.[4] || '').trim()); },
+      isAltLabel(r) { return /^\(?[A-Ha-h]\)$/.test(String(r?.[4] || '').trim()); },
 
       /** Apaga linhas muito longas (divisória de colunas, molduras, réguas) para não grudarem figuras. */
       eraseLongLines(m, w, h) {
@@ -1104,7 +1104,7 @@
           return this.join(out, right);
         };
         const head = { li: 0, end: 0 };
-        const alt = marks(/(^|\s)\(?([A-E])\)/g, 'ABCDE', 4), it = alt ? null : marks(/(^|\s)\(?([a-h])\)/g, 'abcdefgh', 2);
+        const alt = marks(/(^|\s)\(?([A-H])\)/g, 'ABCDEFGH', 4), it = alt ? null : marks(/(^|\s)\(?([a-h])\)/g, 'abcdefgh', 2);
         // conta armada ou desenho feito de letras, ao lado da coluna de alternativas: é figura, não resposta
         let lado = null;
         if (alt && alt.every((m, i) => !i || (m.li > alt[i - 1].li && Math.abs(m.x - alt[0].x) < 6 && m.col === alt[0].col))) {
@@ -1177,10 +1177,10 @@
         const found = {}, { h } = this.body(items);
         const { lines } = this.lines(items, h);
         const txt = lines.map((l) => l.t).join('\n');
-        for (const m of txt.matchAll(/(?:^|[\s|])(\d{1,2})\s*[-–—.:)]?\s*\(?([A-E])\)?(?=[\s|,;.]|$)/gm)) if (!found[m[1]]) found[m[1]] = m[2];
+        for (const m of txt.matchAll(/(?:^|[\s|])(\d{1,2})\s*[-–—.:)]?\s*\(?([A-H])\)?(?=[\s|,;.]|$)/gm)) if (!found[m[1]]) found[m[1]] = m[2];
         if (Object.keys(found).length < 5) lines.forEach((l, i) => {
           const a = l.t.trim().split(/[\s|]+/), b = (lines[i + 1]?.t || '').trim().split(/[\s|]+/);
-          if (a.length >= 5 && a.length === b.length && a.every((x) => /^\d{1,2}$/.test(x)) && b.every((x) => /^[A-E]$/.test(x))) a.forEach((x, k) => { found[x] = b[k]; });
+          if (a.length >= 5 && a.length === b.length && a.every((x) => /^\d{1,2}$/.test(x)) && b.every((x) => /^[A-H]$/.test(x))) a.forEach((x, k) => { found[x] = b[k]; });
         });
         const ns = Object.keys(found).map(Number).sort((a, b) => a - b);
         const seq = ns.length >= 5 && ns.filter((n, i) => !i || n === ns[i - 1] + 1).length >= ns.length * 0.9;
@@ -1982,7 +1982,7 @@
       INICIO: [
         [/^N([1-3])\s*Q\s*(\d{1,2})\b/i, 2, 1],
         [/^(?:solu[çc][ãa]o\s+da\s+)?quest[ãa]o\s*(\d{1,2})\b/i, 1],
-        [/^(\d{1,2})\s*[.)–-]?\s*\(?\s*alternativa\s*:?\s*\(?([A-E])\b/i, 1],
+        [/^(\d{1,2})\s*[.)–-]?\s*\(?\s*alternativa\s*:?\s*\(?([A-H])\b/i, 1],
         [/^(\d{1,2})\s*[.)]\s*(?=\S|$)/, 1]
       ],
       /** pages: [{ n, items, W, H }] → [{ numero, nivel, gab, partes: [{ ref, p, x0, x1, y0, y1 }] }] (y em pontos) */
@@ -1999,7 +1999,7 @@
         // cabeçalho: linhas do alto que se repetem de página em página
         const key = (l) => l.t.replace(/\d+/g, '#').toLowerCase();
         flow.forEach((l) => { if (l.y < l.p.H * 0.13) (topo[key(l)] = topo[key(l)] || []).push({ n: l.p.n, y: l.y }); });
-        const iguais = (l) => new Set(topo[key(l)].filter((o) => Math.abs(o.y - l.y) < 10).map((o) => o.n)).size, RESP = /^\(?\s*(?:a\s+)?(?:alte(?:rn|m)ativa|resposta|gabarito|letra|op[çc][ãa]o)\b.{0,24}\b[A-E]\s*[).]*$/i;
+        const iguais = (l) => new Set(topo[key(l)].filter((o) => Math.abs(o.y - l.y) < 10).map((o) => o.n)).size, RESP = /^\(?\s*(?:a\s+)?(?:alte(?:rn|m)ativa|resposta|gabarito|letra|op[çc][ãa]o)\b.{0,24}\b[A-H]\s*[).]*$/i;
         const cab = (l) => l.y < l.p.H * 0.13 && iguais(l) >= Math.max(2, pages.length * 0.4) && !RESP.test(l.t) && !this.INICIO.slice(0, 3).some(([re]) => re.test(l.t));
         const bf = {}; flow.forEach((l) => { bf[l.f] = (bf[l.f] || 0) + l.t.length; }); const corpo = Object.keys(bf).sort((a, b) => bf[b] - bf[a])[0];
         // o jeito de numerar que aparece mais, em ordem crescente
@@ -2141,14 +2141,14 @@
       const ocr = (items || []).some((i) => i.f === 'ocr'), its = (items || []).filter((i) => i.s && i.s.trim()).map((i) => (ocr ? { ...i, s: ocrLetra(i.s) } : i)), h = its.length ? Leitor.body(its).h : 10, L = [];
       its.slice().sort((a, b) => a.y - b.y || a.x - b.x).forEach((i) => { let l = L.find((k) => Math.abs(k.y - i.y) < h * 0.5); if (!l) L.push(l = { y: i.y, w: [] }); let c = i.x; const cw = i.w / Math.max(1, i.s.length); i.s.split(/(\s+)/).forEach((t) => { if (t.trim()) l.w.push({ t: t.trim(), x: c }); c += t.length * cw; }); });
       let heads = []; const out = [];
-      const num = (t) => { const m = t.match(/^(?:q\.?)?0?(\d{1,2})[ºª°.):–—-]*$/i); return m && +m[1] >= 1 && +m[1] <= 60 ? +m[1] : 0; }, let1 = (t) => (t.match(/^[(["']?([A-E])[)\]"'.,;]*$/) || [])[1] || '';
+      const num = (t) => { const m = t.match(/^(?:q\.?)?0?(\d{1,2})[ºª°.):–—-]*$/i); return m && +m[1] >= 1 && +m[1] <= 60 ? +m[1] : 0; }, let1 = (t) => (t.match(/^[(["']?([A-H])[)\]"'.,;]*$/) || [])[1] || '';
       const lin = L.map((l) => {
         l.w.sort((a, b) => a.x - b.x); const tk = [], hd = [];
         l.w.forEach((w, k) => {
           const nv = w.t.match(/^n[ií]vel[:\s]*([1-3])?$/i) || w.t.match(/^N([1-3])$/), prox = l.w[k + 1]?.t.match(/^([1-3])[ºª.:)]*$/);
           if (nv && (nv[1] || prox)) { hd.push({ n: nv[1] || prox[1], x: w.x }); if (!nv[1]) l.w[k + 1].pula = 1; return; }
           if (w.pula) return;
-          const j = w.t.match(/^0?(\d{1,2})[.):–—-]*\(?([A-E])\)?[.,;]?$/); if (j) { tk.push({ n: +j[1], x: w.x }, { l: j[2], x: w.x }); return; }
+          const j = w.t.match(/^0?(\d{1,2})[.):–—-]*\(?([A-H])\)?[.,;]?$/); if (j) { tk.push({ n: +j[1], x: w.x }, { l: j[2], x: w.x }); return; }
           const n = num(w.t), c = let1(w.t); if (n) tk.push({ n, x: w.x }); else if (c) tk.push({ l: c, x: w.x }); else if (/^(anulada|nula|\*|X)$/i.test(w.t)) tk.push({ l: '', x: w.x }); else if (!/^([-–—:|=.]+|quest[ãa]o|quest[õo]es|alternativa|letra|resposta|op[çc][ãa]o|item)$/i.test(w.t)) tk.push({ o: 1 });
         });
         return { tk, hd };
@@ -2404,7 +2404,7 @@
         try {
           const v = g.getViewport({ scale: 1 }), its = itensPdf(await g.getTextContent(), v); if (its.length < 15) continue; const h = Leitor.body(its).h, gt = its.length > 40 ? Leitor.gutter(its, v.width) : null;
           (gt ? [[0, gt], [gt, v.width + 1]] : [[0, v.width + 1]]).forEach(([a, b]) => Leitor.lines(its.filter((i) => { const m = i.x + Math.min(i.w, 20) / 2; return m >= a && m < b; }), h).lines.forEach((l) => {
-            const t = l.t.trim(); if (/^(?:N[1-3]\s*Q\s*\d+\s*[-–—:]?\s*)?solu[çc][ãa]o\b/i.test(t) || /^quest[ãa]o\s*\d+\s*[-–—:.]?\s*(?:solu|\(?alternativa|resposta)/i.test(t) || /^\d{1,2}\s*[.)–-]?\s*\(?\s*alternativa\s*:?\s*\(?[A-E]\b/i.test(t) || /^\(?alternativa\s*:?\s*\(?[A-E]\)?\s*\.?$/i.test(t)) sol++;
+            const t = l.t.trim(); if (/^(?:N[1-3]\s*Q\s*\d+\s*[-–—:]?\s*)?solu[çc][ãa]o\b/i.test(t) || /^quest[ãa]o\s*\d+\s*[-–—:.]?\s*(?:solu|\(?alternativa|resposta)/i.test(t) || /^\d{1,2}\s*[.)–-]?\s*\(?\s*alternativa\s*:?\s*\(?[A-H]\b/i.test(t) || /^\(?alternativa\s*:?\s*\(?[A-H]\)?\s*\.?$/i.test(t)) sol++;
             if (/^\(?A\s*\)/.test(t)) alt++;
           }));
         } finally { try { g.cleanup(); } catch (e) { /* já liberada */ } }
@@ -2528,7 +2528,7 @@
     function splitAltsFromText(text) {
       const s = String(text || '');
       const marks = [];
-      const re = /(^|\s)\(?([A-E])\)[ \t]*/g;
+      const re = /(^|\s)\(?([A-H])\)[ \t]*/g;
       let m;
       while ((m = re.exec(s))) marks.push({ letra: m[2], start: m.index + m[1].length, end: re.lastIndex });
       let i0 = marks.findIndex((k) => k.letra === 'A');
@@ -2587,7 +2587,7 @@ ATENÇÃO: este arquivo é só de SOLUÇÕES. Devolva "questoes": [] (lista vazi
         if (x) partes.push(l + ') ' + x);
       });
       const a = raw.alternativas || {};
-      ['A', 'B', 'C', 'D', 'E'].forEach(function (k) { if (String(a[k] || '').trim()) partes.push(k + ') ' + String(a[k]).trim()); });
+      LETRAS.forEach(function (k) { if (String(a[k] || '').trim()) partes.push(k + ') ' + String(a[k]).trim()); });
       if (String(raw.solucao || '').trim()) partes.push(String(raw.solucao).trim());
       return Object.assign({}, raw, { texto: partes.filter(Boolean).join('\n'), figuras: raw.figuras });
     }
@@ -2638,7 +2638,7 @@ Regras das QUESTÕES:
 - "numero": só o número (dígitos). O número da questão, mesmo dentro de quadrado ou círculo, é texto e NUNCA uma figura.
 - Discursiva só com itens: se a questão tiver apenas a), b), c)… e nenhum texto antes do item a), deixe "enunciado": "" (vazio). Não invente enunciado e não escreva "ver itens".
 - Os itens a), b), c)… nunca ficam dentro do "enunciado": cada um vai em "itens" com a sua "letra". O texto que vem antes do item a) é o enunciado.
-- Objetiva: as alternativas (A)–(E) vão em "alternativas", nunca dentro do enunciado. "tipo": "objetiva" se houver alternativas; senão "discursiva".
+- Objetiva: as alternativas (A), (B), (C)… vão em "alternativas", nunca dentro do enunciado. Copie todas as que existirem, de A até H; se a prova tem só quatro, não invente a quinta. "tipo": "objetiva" se houver alternativas; senão "discursiva".
 - Matemática: toda expressão (fração, raiz, potência, índice, equação, fórmula em linha ou destacada) é TEXTO. Transcreva todas, sem deixar nenhuma de fora, mesmo as que no PDF são desenhadas como imagem. Escreva cada uma em LaTeX entre cifrões: $\\frac{a+b}{c-d}$, $\\sqrt{2}$, $x_1^2$, $\\overline{AB}$, $90^\\circ$, $\\begin{cases}x+y=5\\\\x-y=1\\end{cases}$. Números soltos e unidades (12 cm) ficam fora dos cifrões; dinheiro continua "R$ 10,00". No JSON, cada barra do LaTeX é escrita dobrada (\\\\frac). Expressão nunca é "figura".${m.tipo === 'banco' ? '\n- Banco de questões: se a origem de uma questão estiver impressa junto dela (ex.: "OBMEP 2015 – N2 – Fase 1"), informe "fonte", "ano", "fase" e "nivel" dessa questão. Se não estiver, use o NÍVEL da seção em que ela aparece (cabeçalho "NÍVEL 2" ou "Enunciados e Soluções do Nível 2"): informe "nivel" ("1", "2" ou "3") em TODA questão e em TODA solução, pois a numeração recomeça a cada nível. Nos bancos, a questão vem como "N Título" na mesma linha (ex.: "7 Dobrando papéis"): "numero": "7", "titulo": "Dobrando papéis". A solução vem como "N Título – Solução".\n- Banco com a seção "Enunciados e Soluções": cada enunciado aparece de novo, seguido da sua solução. Transcreva os dois normalmente (a repetição é tratada depois).' : ''}
 
 Regras das SOLUÇÕES:
@@ -2650,7 +2650,7 @@ Regras das SOLUÇÕES:
 Regras das FIGURAS (questões e soluções):
 - Figura é desenho, gráfico, tabela desenhada, tabuleiro, malha, relógio, balança, foto… UMA POR ENTRADA, na ordem em que aparece. Nunca junte duas figuras diferentes numa entrada só.
 ${figRule}
-  - "papel": "enunciado", "alternativa" ou "item" (nas questões); ref = letra da alternativa (A–E) ou do item (a, b, c…). Nas soluções, use "solucao".
+  - "papel": "enunciado", "alternativa" ou "item" (nas questões); ref = letra da alternativa (A, B, C…) ou do item (a, b, c…). Nas soluções, use "solucao".
   - Quando as alternativas forem desenhos (ex.: cinco relógios), cada alternativa é uma figura separada com papel "alternativa" e a sua letra, e o texto dessa alternativa fica "".
 - Logotipos, cabeçalho, rodapé, número da página, quadros de nome/nota, TOTAL e caixas cinza de correção ("Correção Regional", "Correção Nacional", CR, CN) NÃO são figuras.
 - "area": caixa aproximada da questão inteira na página (mesmo formato), para conferência.
@@ -2731,6 +2731,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
         if (ehCapa(job, page)) { page.nota = 'Capa'; job.semIa = (job.semIa || 0) + 1; return { questoes: [], solucoes: [], gabaritos: [] }; }
         if (temConteudo(page)) r = { ok: false, motivo: 'nada reconhecido', questoes: [] }; // tem conteúdo e as regras não viram questão: a IA olha
       }
+      if (r?.ok && !/obmep/i.test(job.meta.fonte || '')) { const o = r.questoes.filter((q) => q.temAlt); if (o.length > 1 && !o.some((q) => String(q.alternativas.E || '').trim())) o.forEach((q) => { q.duvida = q.duvida.filter((d) => d !== 'faltam alternativas'); }); }
       const boas = r?.ok ? r.questoes.filter((q) => !q.duvida.length) : [], ruins = r?.ok ? r.questoes.filter((q) => q.duvida.length) : [];
       const local = (qs) => ({ questoes: qs.map((q) => ({ ...q, viaRegras: true })), solucoes: [], gabaritos: r.gabaritos || [], ignorar: r.falsas || [] });
       page.motivos = ruins.map((q) => `${q.numero}: ${q.duvida.join(', ')}`);
@@ -2826,7 +2827,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
           .filter((it) => it.texto);
         const altsRaw = raw.alternativas || {};
         let alternativas = {};
-        ['A', 'B', 'C', 'D', 'E'].forEach((k) => { alternativas[k] = String(altsRaw[k] ?? altsRaw[k.toLowerCase()] ?? '').trim(); });
+        LETRAS.forEach((k) => { const v = String(altsRaw[k] ?? altsRaw[k.toLowerCase()] ?? '').trim(); if (k < 'F' || v) alternativas[k] = v; });
         const tipoRaw = String(raw.tipo || '').toLowerCase();
         // rede de segurança: itens ou alternativas que a IA deixou dentro do enunciado
         if (!itens.length && !Object.values(alternativas).some(Boolean)) {
@@ -2894,7 +2895,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
           numero: p.numero, titulo: p.titulo,
           enunciado: p.enunciado, alternativas: p.alternativas, tipo, itens: p.itens, figuras,
           solucao: String(p.raw.solucao || '').trim(),
-          gabarito: String(p.raw.gabarito || '').toUpperCase().replace(/[^A-E]/g, '').slice(0, 1),
+          gabarito: String(p.raw.gabarito || '').toUpperCase().replace(/[^A-H]/g, '').slice(0, 1),
           status: (!questionGlyphOk(draft) || p.extraFig || p.raw.continua || p.raw.conferir || (res?._porTexto && /figura|desenho|abaixo|ao lado|gráfico|tabela/i.test(String(p.raw.enunciado))) || p.raw.duvida?.length) ? 'revisar' : 'ok',
           originFile: job.nome, originPage: page.pageNum, importId: job.importId || '', viaRegras: Boolean(p.raw.viaRegras)
         });
@@ -2922,7 +2923,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       const m = job.meta;
       const notes = [];
 
-      const gabs = job.gabaritos.filter((g) => g && g.numero && /^[A-Ea-e]$/.test(String(g.letra || '').trim()));
+      const gabs = job.gabaritos.filter((g) => g && g.numero && /^[A-Ha-h]$/.test(String(g.letra || '').trim()));
       if (gabs.length) {
         try {
           const applied = await callServer('apiApplyGabaritos', state.token, m, gabs);
@@ -2982,7 +2983,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       job.semIa = 0; job.paraServidor = []; job.solucoes = []; job.gabaritos = []; job.solNote = ''; job.repetidas = 0; job.atualizadas = 0; job.juntas = 0;
       renderQueue(); updateBadges();
 
-      await mapPool(selected, Math.max(state.settings.paralelo !== false && !job.meta.background ? 3 + (state.settings.p2Papel === 'tudo' ? [2, 3].filter((p) => state.settings[`p${p}Url`] && state.settings[`p${p}Modelos`]).length : 0) : 1, Number(state.settings.concurrency) || 2), async (page) => {
+      await mapPool(selected, Math.max(state.settings.paralelo !== false && !job.meta.background ? 3 + (state.settings.p2Papel === 'tudo' ? state.settings.extrasImagem || 0 : 0) : 1, Number(state.settings.concurrency) || 2), async (page) => {
         if (job.cancelado) return;
         page.status = 'reading'; renderQueue();
         try {
@@ -3648,7 +3649,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       if (q && St.mode === 'question' && parte !== 'q') { const L = [...new Set([...(q.itens || []).map((i) => i.letra), ...St.figs.filter((f) => f.papel === 'solucao' && f.ref).map((f) => f.ref)])].sort().map((l) => `solucao|${l}`); if (parte === 'sol') return ['solucao|', ...L]; return [...stSlots('q'), 'solucao|', ...L]; }
       if (!q) return [...S, ...'ABCDE'.split('').map((l) => `alternativa|${l}`), ...'abcde'.split('').map((l) => `item|${l}`), 'solucao|'];
       const has = (p) => St.figs.filter((f) => f.papel === p).map((f) => f.ref);
-      const alts = 'ABCDE'.split('').filter((l) => q.alternativas?.[l] || has('alternativa').includes(l) || (q.tipo === 'objetiva' && !(q.itens || []).length));
+      const tem = (l) => q.alternativas?.[l] || has('alternativa').includes(l), alts = LETRAS.filter((l, i) => tem(l) || (l > 'E' && !/obmep/i.test(q.fonte) && tem(LETRAS[i - 1])) || l < 'F' && (q.tipo === 'objetiva' && !(q.itens || []).length));
       const its = [...new Set([...(q.itens || []).map((i) => i.letra), ...has('item')])].sort();
       return [...S, ...alts.map((l) => `alternativa|${l}`), ...its.map((l) => `item|${l}`), ...(St.mode === 'question' ? [] : ['solucao|'])];
     }
@@ -3734,9 +3735,9 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       const q = St.q; if (!q) return 'enunciado|';
       if (St.mode === 'question' && St.parte === 'sol') { const c = (St.rects || []).filter((r) => /^\(?[a-h]\)|^item\s+[a-h]\)/i.test(String(r[4]).trim()) && r[1] < box[1] + 12).map((r) => ({ l: String(r[4]).toLowerCase().replace(/item/, '').replace(/[()\s]/g, '')[0], y: r[1] })).sort((a, b) => b.y - a.y)[0]; return c && stSlots().includes(`solucao|${c.l}`) ? `solucao|${c.l}` : 'solucao|'; }
       const cy = (box[1] + box[3]) / 2, slots = stSlots();
-      const labs = (St.rects || []).filter((r) => /^\(?[A-Ea-e]\)/.test(String(r[4]).trim())).map((r) => ({ l: String(r[4]).replace(/[()\s]/g, '')[0], r }));
+      const labs = (St.rects || []).filter((r) => /^\(?[A-Ha-h]\)/.test(String(r[4]).trim())).map((r) => ({ l: String(r[4]).replace(/[()\s]/g, '')[0], r }));
       if (q.tipo === 'objetiva') {
-        const c = labs.filter((k) => /[A-E]/.test(k.l) && box[0] - k.r[2] < 60 && box[0] - k.r[2] > -25 && k.r[3] > box[1] - 25 && k.r[1] < box[3]).sort((a, b) => Math.abs(box[0] - a.r[2]) - Math.abs(box[0] - b.r[2]))[0];
+        const c = labs.filter((k) => /[A-H]/.test(k.l) && box[0] - k.r[2] < 60 && box[0] - k.r[2] > -25 && k.r[3] > box[1] - 25 && k.r[1] < box[3]).sort((a, b) => Math.abs(box[0] - a.r[2]) - Math.abs(box[0] - b.r[2]))[0];
         if (c && !q.alternativas?.[c.l] && slots.includes(`alternativa|${c.l}`)) return `alternativa|${c.l}`;
       } else {
         const c = labs.filter((k) => /[a-e]/.test(k.l) && k.r[1] < cy).sort((a, b) => b.r[1] - a.r[1])[0];

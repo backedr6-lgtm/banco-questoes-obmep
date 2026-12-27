@@ -1,4 +1,4 @@
-<script data-primo="12.0">
+<script data-primo="12.5">
     'use strict';
     /* =====================================================================
        9. SIMULADO + NUVEM + EXPORTAÇÃO (PDF / WORD / TXT)
@@ -175,7 +175,7 @@
       return first && o.lead ? `<div class="exam-q-text">${o.lead}</div>${html}` : html;
     }
     const figsOf = (q, papel, ref) => qFigs(q).filter((f) => (f.papel || 'enunciado') === papel && (ref === undefined || f.ref === ref));
-    const altLetters = (q) => ['A', 'B', 'C', 'D', 'E'].filter((k) => String(q.alternativas?.[k] || '').trim() || figsOf(q, 'alternativa', k).length);
+    const altLetters = (q) => LETRAS.filter((k) => String(q.alternativas?.[k] || '').trim() || figsOf(q, 'alternativa', k).length);
     const srcLabel = (q) => [q.fonte, q.ano, LVS(q).map((n) => `N${n}`).join('/')].filter(Boolean).join(' · ');
 
     /** Até que largura (cm) a figura corre ao lado do texto. Fórmula destacada ou alternativas em figura precisam da linha inteira. */
@@ -270,6 +270,10 @@
       return `<header class="ob-head">${brand}${ident}${ins}${corr}</header>`;
     }
 
+    /** Quantas letras o cartão precisa: 5, ou mais se alguma questão tiver. */
+    const nLetras = (qs) => Math.max(5, ...qs.map((q) => LETRAS.indexOf([...altLetters(q), q.gabarito || 'A'].sort().pop()) + 1));
+    /** Alternativas que faltam: na OBMEP são sempre cinco; nas outras, só buracos (A, B, D) ou menos de três. */
+    function altsFaltam(q) { const l = altLetters(q), ate = /obmep/i.test(q.fonte || '') ? 5 : Math.max(3, LETRAS.indexOf(l[l.length - 1]) + 1); return LETRAS.slice(0, Math.max(ate, l.length)).filter((k) => !l.includes(k)); }
     function answerCardHtml(meta) {
       const items = orderedExamItems(meta).filter((x) => isObjectiveQuestion(x.q));
       if (!items.length) return '';
@@ -277,7 +281,7 @@
       return `<section class="exam-answer-card">
         <div class="answer-card-heading"><strong>CARTÃO-RESPOSTA</strong><span>${items.length} questão(ões) objetiva(s)</span></div>
         <div class="answer-card-data"><span>Nome:<span class="ln"></span></span><span class="t">Turma:<span class="ln"></span></span></div>
-        <div class="answer-card-grid" style="--answer-cols:${cols}">${items.map(({ num }) => `<div class="answer-item"><strong>${String(num).padStart(2, '0')}</strong><span class="answer-bubbles">${'ABCDE'.split('').map((l) => `<i>${l}</i>`).join('')}</span></div>`).join('')}</div>
+        <div class="answer-card-grid" style="--answer-cols:${cols}">${items.map(({ num }) => `<div class="answer-item"><strong>${String(num).padStart(2, '0')}</strong><span class="answer-bubbles">${LETRAS.slice(0, nLetras(items.map((x) => x.q))).map((l) => `<i>${l}</i>`).join('')}</span></div>`).join('')}</div>
         <p class="answer-card-note">Preencha completamente apenas um círculo por questão. Use caneta azul ou preta. Respostas com mais de uma marcação serão anuladas.</p></section>`;
     }
 
@@ -591,7 +595,7 @@
         const n = num.get(q.id);
         if (isObjectiveQuestion(q)) {
           if (key && !q.gabarito) semGab.push(n);
-          const l = altLetters(q); if (l.length < 5) semAlt.push(`${n} (faltam ${'ABCDE'.split('').filter((k) => !l.includes(k)).join(', ')})`);
+          const l = altsFaltam(q); if (l.length) semAlt.push(`${n} (faltam ${l.join(', ')})`);
         }
         else if (key && !temSol(q)) semSol.push(n);
         if (q.figPendentes?.lista?.length) semFig.push(n);
@@ -749,8 +753,8 @@
         const box = document.createElement('div'); box.style.cssText = 'all:initial;position:absolute;left:-9999px;top:0;width:210mm';
         box.innerHTML = `<style>${cfg.v9 ? CARDS_CSS_V9 : CARDS_CSS}</style><section class="cd-page">${buildCard(cfg, { nome: 'X', matricula: '', turma: '' }, 'card', 0)}</section>`; document.body.appendChild(box);
         const C = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2, r.width / 2]; }, bub = [];
-        if (cfg.estilo === 'obmep') box.querySelectorAll('.ob-blk').forEach((b, bi) => b.querySelectorAll('.ob-r:not(.hd)').forEach((row, li) => row.querySelectorAll('.cd-b').forEach((el, k) => bub.push({ q: bi * 20 + k, L: 'ABCDE'[li], p: C(el) }))));
-        else { let q = 0; box.querySelectorAll('.cd-row').forEach((row) => { row.querySelectorAll('.cd-b').forEach((el, li) => bub.push({ q, L: 'ABCDE'[li], p: C(el) })); q++; }); }
+        if (cfg.estilo === 'obmep') box.querySelectorAll('.ob-blk').forEach((b, bi) => b.querySelectorAll('.ob-r:not(.hd)').forEach((row, li) => row.querySelectorAll('.cd-b').forEach((el, k) => bub.push({ q: bi * 20 + k, L: LETRAS[li], p: C(el) }))));
+        else { let q = 0; box.querySelectorAll('.cd-row').forEach((row) => { row.querySelectorAll('.cd-b').forEach((el, li) => bub.push({ q, L: LETRAS[li], p: C(el) })); q++; }); }
         const out = { marks: ['tl', 'tr', 'br', 'bl'].map((m) => C(box.querySelector('.cd-mark.' + m))), bub, code: [...box.querySelectorAll('.cd-code i')].map(C), nome: (() => { const r = box.querySelector('.ct-nome .ct-casas, .ob-name, .cd-f .v')?.getBoundingClientRect(); return r ? [r.left, r.top, r.width, r.height] : null; })() };
         box.remove(); return out;
       },
@@ -800,7 +804,7 @@
       },
       decide(r, cfg) {
         // cada letra impressa escurece um pouco a bolha vazia: compara com a mediana da mesma letra
-        const med = {}; 'ABCDE'.split('').forEach((L) => { const a = r.v.filter((x) => x.L === L).map((x) => x.d).sort((x, y) => x - y); med[L] = a.length ? a[Math.floor(a.length * 0.35)] : 0; });
+        const med = {}; LETRAS.forEach((L) => { const a = r.v.filter((x) => x.L === L).map((x) => x.d).sort((x, y) => x - y); med[L] = a.length ? a[Math.floor(a.length * 0.35)] : 0; });
         const top = Math.max(0.3, r.v.map((x) => x.d - med[x.L]).sort((a, b) => b - a)[Math.max(0, Math.floor(cfg.nq * 0.3))] || 0), thr = Math.max(0.13, top * 0.42), resp = [], duv = [];
         for (let q = 0; q < cfg.nq; q++) {
           const l = r.v.filter((x) => x.q === q).map((x) => ({ L: x.L, d: x.d - med[x.L] })).sort((a, b) => b.d - a.d);
@@ -826,7 +830,7 @@
 
     const DupTxt = new WeakMap();
     function dupTxt(q) {
-      const key = [q.enunciado, ...(q.itens || []).map((i) => i.texto), ...'ABCDE'.split('').map((k) => q.alternativas?.[k] || '')].join(' ');
+      const key = [q.enunciado, ...(q.itens || []).map((i) => i.texto), ...letrasDe(q.alternativas).map((k) => q.alternativas?.[k] || '')].join(' ');
       let c = DupTxt.get(q); if (c && c.key === key) return c;
       const t = stripAcc(key.replace(/\\[a-zA-Z]+/g, ' ')).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim(), w = t.split(' ');
       c = { key, t, w, dig: (t.match(/\d+/g) || []).join(), set: new Set(w.filter((x) => x.length > 2 || /\d/.test(x)).slice(0, 90)) }; DupTxt.set(q, c); return c;
@@ -934,11 +938,11 @@
     const qById = (id) => { const q = state.questions.find((x) => x.id === id) || state.questions.find((x) => (x.tambem || []).some((t) => t.id === id)); return q || null; };
     /** Aproveitamento (0 a 1) do aluno em cada questão da aplicação; null = não valeu ou não foi lançada. */
     function hitsOf(r) {
-      if (r.fase === '1') return [...r.gab].map((g, i) => (/[A-E]/.test(g) ? (r.resp[i] === g ? 1 : 0) : null));
+      if (r.fase === '1') return [...r.gab].map((g, i) => (/[A-H]/.test(g) ? (r.resp[i] === g ? 1 : 0) : null));
       const n = Math.max(r.ids.length, 1 + Math.max(-1, ...r.cols.map((c) => c.q)));
       return Array.from({ length: n }, (_, i) => { let g = 0, t = 0, ok = false; r.cols.forEach((c, k) => { if (c.q !== i) return; t += c.max; if (r.pontos[k] !== null && r.pontos[k] !== undefined) { g += Number(r.pontos[k]); ok = true; } }); return ok && t ? g / t : null; });
     }
-    const maxOf = (a) => (a.fase === '1' ? [...a.gab].filter((g) => /[A-E]/.test(g)).length : a.cols.reduce((s, c) => s + c.max, 0));
+    const maxOf = (a) => (a.fase === '1' ? [...a.gab].filter((g) => /[A-H]/.test(g)).length : a.cols.reduce((s, c) => s + c.max, 0));
     const valOf = (r) => (r.fase === '1' ? r.acertos : r.nota || 0);
     /** Soma por assunto: [{ a, p, n }] do mais fraco ao mais forte. */
     function bySubject(rows) {
@@ -1029,7 +1033,7 @@
       const um = (r) => {
         const h = hitsOf(r), s = bySubject([r]), fraco = s.filter((x) => x.p < 0.6).slice(0, 4), forte = s.filter((x) => x.p >= 0.7).slice(-3).reverse(), er = h.map((x, i) => (x !== null && x < (r.fase === '1' ? 1 : 0.6) ? i : -1)).filter((i) => i >= 0);
         let grade;
-        if (r.fase === '1') { const n = r.gab.length, per = 20, t = []; for (let k = 0; k < n; k += per) { const ix = [...Array(Math.min(per, n - k)).keys()].map((i) => i + k); t.push(`<table class="gr"><tr><th>Questão</th>${ix.map((i) => `<td><b>${i + 1}</b></td>`).join('')}</tr><tr><th>Você marcou</th>${ix.map((i) => `<td class="${h[i] === 0 ? 'e' : ''}">${r.resp[i] === '2' ? '2 marcas' : r.resp[i] === '-' ? '–' : r.resp[i] || '–'}</td>`).join('')}</tr><tr><th>Gabarito</th>${ix.map((i) => `<td>${/[A-E]/.test(r.gab[i]) ? r.gab[i] : '–'}</td>`).join('')}</tr></table>`); } grade = t.join('<div style="height:2mm"></div>'); }
+        if (r.fase === '1') { const n = r.gab.length, per = 20, t = []; for (let k = 0; k < n; k += per) { const ix = [...Array(Math.min(per, n - k)).keys()].map((i) => i + k); t.push(`<table class="gr"><tr><th>Questão</th>${ix.map((i) => `<td><b>${i + 1}</b></td>`).join('')}</tr><tr><th>Você marcou</th>${ix.map((i) => `<td class="${h[i] === 0 ? 'e' : ''}">${r.resp[i] === '2' ? '2 marcas' : r.resp[i] === '-' ? '–' : r.resp[i] || '–'}</td>`).join('')}</tr><tr><th>Gabarito</th>${ix.map((i) => `<td>${/[A-H]/.test(r.gab[i]) ? r.gab[i] : '–'}</td>`).join('')}</tr></table>`); } grade = t.join('<div style="height:2mm"></div>'); }
         else grade = `<table class="gr"><tr><th>Questão</th>${r.cols.map((c) => `<td><b>${c.q + 1}${c.letra || ''}</b></td>`).join('')}</tr><tr><th>Seus pontos</th>${r.cols.map((c, k) => `<td class="${(r.pontos[k] || 0) < c.max * 0.6 ? 'e' : ''}">${r.pontos[k] === null || r.pontos[k] === undefined ? '–' : num(r.pontos[k], 2)}</td>`).join('')}</tr><tr><th>Vale</th>${r.cols.map((c) => `<td>${num(c.max)}</td>`).join('')}</tr></table>`;
         const lista = (x) => `<ul>${x.map((y) => `<li>${esc(y.a)}</li>`).join('')}</ul>`;
         const sols = comSol ? er.map((i) => { const q = qById(r.ids[i]); if (!q) return ''; const f = (p) => figsOf(q, p).map((g) => (state.figCache.get(g.fileId) ? `<img src="${state.figCache.get(g.fileId)}" alt="">` : '')).join(''); return `<div class="sol"><b>Questão ${i + 1}${q.assunto ? ` · ${esc(q.assunto)}` : ''}</b><div class="t">${mathHtml(q.enunciado)}</div>${f('enunciado')}${(q.itens || []).map((t) => `<div class="t">${esc(t.letra)}) ${mathHtml(t.texto)}</div>`).join('')}${r.fase === '1' ? `<div class="t"><b>Resposta: ${esc(r.gab[i])}</b>${q.alternativas?.[r.gab[i]] ? ` – ${mathHtml(q.alternativas[r.gab[i]])}` : ''}</div>` : ''}${q.solucao ? `<div class="t"><b>Solução.</b> ${mathHtml(q.solucao)}</div>${f('solucao')}` : ''}</div>`; }).join('') : '';
@@ -1400,19 +1404,20 @@
     const alunosToText = (list) => (list || []).map((a) => (a.matricula ? `${a.matricula};${a.nome}` : a.nome)).join('\n');
 
     /** Aceita "ABCDE…" (em sequência) ou pares "1-A 2-C", "1A", "1) B". */
-    function parseGabarito(text, n) {
+    function parseGabarito(text, n, nAlt = 5) {
       const src = String(text || '').toUpperCase();
       const out = Array(n).fill('');
-      const pairs = [...src.matchAll(/(\d{1,3})\s*[-–:.)=]?\s*([A-E])/g)];
+      const ult = LETRAS[nAlt - 1], pairs = [...src.matchAll(new RegExp(`(\\d{1,3})\\s*[-–:.)=]?\\s*([A-${ult}])`, 'g'))];
       if (pairs.length) {
         pairs.forEach((m) => { const i = Number(m[1]) - 1; if (i >= 0 && i < n) out[i] = m[2]; });
       } else {
-        src.replace(/[^A-E]/g, '').split('').slice(0, n).forEach((l, i) => { out[i] = l; });
+        src.replace(new RegExp(`[^A-${ult}]`, 'g'), '').split('').slice(0, n).forEach((l, i) => { out[i] = l; });
       }
       return out;
     }
 
-    function cardLayout(nq, opt) {
+    function cardLayout(nq, opt, nAlt = 5) {
+      if (nAlt > 5) { const cols = nq <= 30 ? 1 : 2; return { per: 1, cols, rows: Math.ceil(nq / cols) }; } // letras a mais: folha inteira
       let per = opt === '1' ? 1 : opt === '2' ? 2 : (nq <= 24 ? 2 : 1);
       if (per === 2 && nq > 48) per = 1;
       const cols = per === 2 ? Math.max(1, Math.ceil(nq / 12)) : (nq <= 15 ? 1 : nq <= 30 ? 2 : nq <= 45 ? 3 : 4);
@@ -1429,18 +1434,18 @@
 
     function cardsConfig() {
       const modo = $c('cModo').value;
-      const nAlt = Number($c('cNAlt').value) === 4 ? 4 : 5;
+      let nAlt = Math.max(2, Math.min(8, Number($c('cNAlt').value) || 5));
       let nq = 0, gab = [], ids = [];
       if ($c('cFonte').value === 'simulado') {
         const items = orderedExamItems(examMeta()).filter((x) => isObjectiveQuestion(x.q));
         nq = items.length;
-        gab = items.map((x) => String(x.q.gabarito || '').toUpperCase()); ids = items.map((x) => x.q.id);
+        nAlt = Math.max(nAlt, nLetras(items.map((x) => x.q)) > 5 ? nLetras(items.map((x) => x.q)) : 0); gab = items.map((x) => String(x.q.gabarito || '').toUpperCase()); ids = items.map((x) => x.q.id);
       } else {
         nq = Math.max(1, Math.min(100, Number($c('cNQ').value) || 20));
-        gab = parseGabarito($c('cGab').value, nq);
+        gab = parseGabarito($c('cGab').value, nq, nAlt);
       }
-      nq = Math.min(nq, 100);
-      const letters = 'ABCDE'.slice(0, nAlt);
+      nq = Math.min(nq, nAlt > 5 ? 60 : 100); // com mais de 5 letras, as bolhas só cabem até 60 questões
+      const letters = LETRAS.slice(0, nAlt);
       gab = gab.slice(0, nq).map((g) => (g && letters.includes(g) ? g : ''));
 
       let students = [], turmaNome = '', turmaId = '', turmaAcesso = 'dono';
@@ -1461,8 +1466,9 @@
       const estilo = $c('cEstilo').value;
       let nivel = $c('cNivel').value;
       if (nivel === 'auto') { const lv = String(examMeta().level); nivel = ['1', '2', '3'].includes(lv) ? lv : '0'; }
-      let layout = cardLayout(nq, $c('cPorFolha').value);
+      let layout = cardLayout(nq, $c('cPorFolha').value, nAlt);
       if (estilo === 'obmep') { const per = $c('cPorFolha').value === '1' ? 1 : $c('cPorFolha').value === '2' && nq <= 20 ? 2 : (nq <= 20 ? 2 : 1); layout = { per, cols: Math.min(20, nq), rows: 5 }; }
+      if (nAlt > 5) layout.per = 1;
       return {
         provaKey: $c('cFonte').value === 'simulado' ? state.activeSimuladoId || '' : '', modo, nq, nAlt, gab, ids: ids.slice(0, nq), students, turmaNome, turmaId, turmaAcesso, estilo, nivel,
         layout,
@@ -1476,7 +1482,7 @@
 
     function cardGridHtml(cfg, kind) {
       const { cols, rows } = cfg.layout;
-      const letters = 'ABCDE'.slice(0, cfg.nAlt).split('');
+      const letters = LETRAS.slice(0, cfg.nAlt);
       let html = '<div class="cd-grid">';
       for (let c = 0; c < cols; c++) {
         html += '<div class="cd-col">';
@@ -1525,7 +1531,7 @@
     /** Cartão no padrão do modelo OBMEP: folha colorida por nível, nome em quadradinhos, respostas A–E em linhas. */
     function buildCardV9(cfg, stu, kind, pos) {
       const per = cfg.layout.per, nq = cfg.nq;
-      const letters = 'ABCDE'.slice(0, cfg.nAlt).split('');
+      const letters = LETRAS.slice(0, cfg.nAlt);
       const tone = NIVEL_COR[cfg.nivel] || '#ffffff';
       const marks = cfg.marks ? ['tl', 'tr', 'bl', 'br'].map((m) => `<i class="cd-mark ${m}"></i>`).join('') : '';
       const nivelTxt = cfg.nivel !== '0' ? `NÍVEL ${cfg.nivel}` : '';
@@ -1568,8 +1574,8 @@
     const ctOps = (t, l) => `<div class="ct-ops"><b>${t}</b><span>${l.map((x) => `<span><i></i>${x}</span>`).join('')}</span></div>`;
 
     function buildCardObmep(cfg, stu, kind, pos) {
-      const per = cfg.layout.per, nq = cfg.nq, letters = 'ABCDE'.slice(0, cfg.nAlt).split(''), blocos = Math.ceil(nq / 20), n1 = Math.min(20, nq), grande = per === 1 && blocos === 1;
-      const pc = Math.min(12.5, 164 / n1), rh = grande ? 9.6 : blocos > 4 ? 6.5 : 7.9, b = Math.min(pc - 1.6, rh - 1.1, 7.8), hd = blocos > 4 ? 4.4 : 5.4, alt = 69 + blocos * (hd + rh * cfg.nAlt + 2) + 20;
+      const per = cfg.layout.per, nq = cfg.nq, letters = LETRAS.slice(0, cfg.nAlt), blocos = Math.ceil(nq / 20), n1 = Math.min(20, nq), grande = per === 1 && blocos === 1;
+      const pc = Math.min(12.5, 164 / n1), rh = Math.min(grande ? 9.6 : blocos > 4 ? 6.5 : 7.9, cfg.nAlt > 5 ? (188 - blocos * 7.4) / (blocos * cfg.nAlt) : 99), b = Math.min(pc - 1.6, rh - 1.1, 7.8), hd = blocos > 4 ? 4.4 : 5.4, alt = 69 + blocos * (hd + rh * cfg.nAlt + 2) + 20;
       const nivel = ['1', '2', '3'].includes(String(cfg.nivel)) ? String(cfg.nivel) : '', tone = (kind !== 'mask' && NIVEL_COR[nivel]) || '#ffffff', tab = CARTAO_TAB[nivel || 0];
       const marks = cfg.marks ? ['tl', 'tr', 'bl', 'br'].map((m) => `<i class="cd-mark ${m}"></i>`).join('') : '';
       let grid = '';
@@ -1636,7 +1642,7 @@
       },
       /** Todos os desenhos que o cartão pode ter: o escolhido na tela, os outros formatos e o modelo antigo. */
       modelos(cfg) {
-        const l = [], add = (estilo, per, v9) => { if (per === 2 && cfg.nq > (estilo === 'obmep' ? 20 : 48)) return; const lay = estilo === 'obmep' ? { per, cols: Math.min(20, cfg.nq), rows: 5 } : cardLayout(cfg.nq, String(per)); const k = [estilo, per, v9].join(); if (!l.some((x) => x.k === k)) l.push({ k, cfg: { ...cfg, estilo, layout: lay, marks: true, v9 } }); };
+        const l = [], add = (estilo, per, v9) => { if (per === 2 && (cfg.nAlt > 5 || cfg.nq > (estilo === 'obmep' ? 20 : 48))) return; const lay = estilo === 'obmep' ? { per, cols: Math.min(20, cfg.nq), rows: 5 } : cardLayout(cfg.nq, String(per), cfg.nAlt); const k = [estilo, per, v9].join(); if (!l.some((x) => x.k === k)) l.push({ k, cfg: { ...cfg, estilo, layout: lay, marks: true, v9 } }); };
         const o = cfg.estilo, p = cfg.layout.per; [0, 1].forEach((v) => { add(o, p, v); add(o, 3 - p, v); add(o === 'obmep' ? 'simples' : 'obmep', p, v); }); return l;
       },
       lerImagem(canvas, modelos) {
@@ -1733,7 +1739,7 @@
       r.al = s ? v : ''; r.nome = s ? s.nome : corrAlunos().length ? '' : v.trim(); r.turma = s?.turma || ''; renderCorr();
     };
     ACTIONS.corrDel = (k) => { Corr.list.splice(k, 1); renderCorr(); };
-    ACTIONS.corrTroca = (k, i) => { const r = Corr.list[k], o = ['', ...'ABCDE'.slice(0, Corr.cfg.nAlt)]; r.resp[i] = o[(o.indexOf(r.resp[i]) + 1) % o.length]; r.duv = r.duv.filter((x) => x !== i); renderCorr(); };
+    ACTIONS.corrTroca = (k, i) => { const r = Corr.list[k], o = ['', ...LETRAS.slice(0, Corr.cfg.nAlt)]; r.resp[i] = o[(o.indexOf(r.resp[i]) + 1) % o.length]; r.duv = r.duv.filter((x) => x !== i); renderCorr(); };
     ACTIONS.corrFoto = (k) => openLightbox(Corr.list[k].foto, Corr.list[k].nome || 'Cartão');
     const corrRow = (r) => ({ nome: r.nome, alunoId: corrAlunos().find((s) => alKey(s) === r.al)?.alunoId || '', acertos: corrHits(r), resp: r.resp.map((x) => (x === '*' ? 'dupla' : x)) });
     ACTIONS.corrCsv = () => { const q = (x) => `"${String(x).replace(/"/g, '""')}"`; downloadBlob(new Blob(['\ufeff' + [['Aluno', 'Turma', 'Acertos', ...Corr.cfg.gab.map((g, i) => `Q${i + 1} (${g || '-'})`)], ...Corr.list.map((r) => { const x = corrRow(r); return [r.nome, r.turma, x.acertos, ...x.resp]; })].map((l) => l.map(q).join(';')).join('\r\n')], { type: 'text/csv' }), `${fileBase('Resultados')}.csv`); };
@@ -2309,7 +2315,7 @@
         <div class="ed-b"><button type="button" class="btn btn-sm" data-act="edMover" data-j0="-1" ${i ? '' : 'disabled'}>Subir</button><button type="button" class="btn btn-sm" data-act="edMover" data-j0="1" ${i < n - 1 ? '' : 'disabled'}>Descer</button><button type="button" class="btn btn-sm" data-act="edTrocar">Trocar por parecida</button><button type="button" class="btn btn-sm btn-danger" data-act="edRemover">Remover</button></div>
         ${ta('enunciado', 'Enunciado', q.enunciado, 7)}
         ${(q.itens || []).map((it, k) => ta(`it${k}`, `Item ${esc(it.letra)}`, it.texto, 3)).join('')}
-        ${obj ? `<div class="ed-a">${'ABCDE'.split('').map((l) => `<label><input type="radio" name="edGab" value="${l}" ${q.gabarito === l ? 'checked' : ''} data-ed="gab" aria-label="${l} é a correta"><b>${l}</b><input class="input" data-ed="alt${l}" value="${esc(q.alternativas?.[l] || '')}" aria-label="Alternativa ${l}"></label>`).join('')}<p class="tiny mut">A bolinha marca a alternativa correta.</p></div>` : ''}
+        ${obj ? `<div class="ed-a">${letrasDe(q.alternativas).map((l) => `<label><input type="radio" name="edGab" value="${l}" ${q.gabarito === l ? 'checked' : ''} data-ed="gab" aria-label="${l} é a correta"><b>${l}</b><input class="input" data-ed="alt${l}" value="${esc(q.alternativas?.[l] || '')}" aria-label="Alternativa ${l}"></label>`).join('')}<p class="tiny mut">A bolinha marca a alternativa correta.</p></div>` : ''}
         ${qFigs(q0).filter((f) => f.papel !== 'solucao').map((f, k) => { const e = { ...f, ...(state.examEdits[Ed.id]?.figs?.[f.fileId] || {}) }; return `<div class="ed-f ${e.fora ? 'fora' : ''}">${figImgHtml(f, `Figura ${k + 1}`)}<div><div class="ed-b"><button type="button" class="btn btn-xs" data-act="edFig" data-s0="${esc(f.fileId)}" data-s1="-" aria-label="Diminuir figura">−</button><span class="small">${(e.cm || 7).toFixed(1).replace('.', ',')} cm</span><button type="button" class="btn btn-xs" data-act="edFig" data-s0="${esc(f.fileId)}" data-s1="+" aria-label="Aumentar figura">+</button></div>
           <select class="select" data-change="edFigPos" data-s0="${esc(f.fileId)}" data-s1="@value" aria-label="Lugar da figura">${[['', 'Lugar automático'], ['lado', 'Ao lado do texto'], ['abaixo', 'Abaixo do trecho'], ['fim', 'No fim da questão']].map(([v, t]) => `<option value="${v}" ${(e.pos || '') === v ? 'selected' : ''}>${t}</option>`).join('')}</select><button type="button" class="btn btn-xs btn-soft" data-act="edFig" data-s0="${esc(f.fileId)}" data-s1="x">${e.fora ? 'Mostrar' : 'Esconder'}</button></div></div>`; }).join('')}
         <p class="small mut" style="margin:0">As mudanças valem só neste simulado.</p>
@@ -2394,7 +2400,7 @@
           const res = await callServer('apiAiGenerate', state.token, { tarefa: 'texto', expectJson: true, prompt: `Nos textos abaixo, coloque cada expressão matemática em LaTeX entre cifrões ($…$): frações com \\frac, raízes com \\sqrt, potências, índices, equações, sistemas com cases. NÃO mude nenhuma palavra, número, pontuação nem quebra de linha fora das expressões. Números soltos, unidades e "R$ 10,00" ficam como texto. No JSON, dobre cada barra (\\\\frac). Devolva APENAS {"itens":[{"id":"","enunciado":"","solucao":"","itens":[{"letra":"a","texto":""}],"alternativas":{"A":""}}]} com os mesmos campos recebidos.\n${JSON.stringify(batch.map((q) => ({ id: q.id, enunciado: q.enunciado, solucao: q.solucao, itens: q.itens, alternativas: q.alternativas })))}` });
           const good = (res?.itens || []).filter((n) => {
             const q = batch.find((x) => x.id === n.id); if (!q) return false;
-            const same = sameContent(q.enunciado, n.enunciado || '') && sameContent(q.solucao, n.solucao || '') && (q.itens || []).length === (n.itens || []).length && (q.itens || []).every((it, k) => it.letra === n.itens[k].letra && sameContent(it.texto, n.itens[k].texto || '')) && 'ABCDE'.split('').every((k) => sameContent(q.alternativas?.[k] || '', n.alternativas?.[k] || ''));
+            const same = sameContent(q.enunciado, n.enunciado || '') && sameContent(q.solucao, n.solucao || '') && (q.itens || []).length === (n.itens || []).length && (q.itens || []).every((it, k) => it.letra === n.itens[k].letra && sameContent(it.texto, n.itens[k].texto || '')) && letrasDe(q.alternativas).every((k) => sameContent(q.alternativas?.[k] || '', n.alternativas?.[k] || ''));
             return same;
           });
           skip += batch.length - good.length;
