@@ -86,7 +86,7 @@ const DEFAULT_SERVER_SETTINGS = {
   modelTexto: '',     // revisão, assuntos e fórmulas (vazio = automático: Gemma)
   paralelo: true,     // divide as páginas entre modelos com cotas separadas
   p3Url: '', p3Modelos: '', p3Texto: '',
-  p2Url: '', p2Modelos: '', p2Texto: '', p2Papel: 'revisao', /* reserva | revisao | tudo */ // segundo provedor (compatível com OpenAI), só como reserva
+  p2Url: '', p2Modelos: '', p2Texto: '', p2Papel: 'tudo', /* reserva | revisao | tudo */ // segundo provedor (compatível com OpenAI), só como reserva
   modelReserve: '',   // modelos reserva separados por vírgula (usados quando o principal falha/lota)
   disableFontFace: true,
   useSystemFonts: false,
@@ -131,9 +131,9 @@ function apiSaveAppId(token, req) {
   return appId_();
 }
 
-const APP_VERSAO = '12.3';
+const APP_VERSAO = '12.4';
 /** Versão esperada de cada arquivo: o que não mudou continua com a marca antiga e não precisa ser trocado. */
-const ARQ_VERSAO = { Index: '11.0', Styles: '12.0', Views: '12.0', AppCore: '12.3', PdfFigures: '12.3', ExamCards: '12.0' };
+const ARQ_VERSAO = { Index: '11.0', Styles: '12.0', Views: '12.4', AppCore: '12.4', PdfFigures: '12.4', ExamCards: '12.0' };
 /** Quais arquivos ainda são de outra versão. Sem marca em nenhum, não acusa nada. */
 function arquivosVersao_(txt) {
   const v = {}, ler = function (n, fn) { try { const m = (txt ? txt[n] : fn()).match(/data-primo="([^"]+)"/); v[n] = m ? m[1] : 'antiga'; } catch (e) { v[n] = 'faltando'; } };
@@ -884,6 +884,8 @@ function getServerSettings_() {
   const saved = safeJsonParse_(props.getProperty(PROP_KEYS.SETTINGS_JSON), {});
   const apiKey = props.getProperty(PROP_KEYS.AI_API_KEY) || '';
   const merged = Object.assign({}, DEFAULT_SERVER_SETTINGS, saved);
+  // até a 12.3 o padrão era "revisao"; quem não escolheu outra coisa passa a dividir também as imagens
+  if (!saved.papelV && merged.p2Papel === 'revisao') merged.p2Papel = 'tudo';
   // Migra automaticamente IDs antigos salvos no servidor
   merged.modelFast = normalizeModelId_(merged.modelFast);
   merged.modelPro = normalizeModelId_(merged.modelPro);
@@ -938,7 +940,7 @@ function apiSaveSettings(token, payload) {
     p3Url: /^https:\/\/[^/]+/i.test(String(payload?.p3Url || '').trim()) ? String(payload.p3Url).trim().replace(/\/+$/, '') : '',
     p3Modelos: String(payload?.p3Modelos || '').split(/[,\n]/).map((x) => normalizeModelId_(x)).filter(Boolean).join(', '),
     p3Texto: String(payload?.p3Texto || '').split(/[,\n]/).map((x) => normalizeModelId_(x)).filter(Boolean).join(', '),
-    p2Papel: ['reserva', 'revisao', 'tudo'].includes(payload?.p2Papel) ? payload.p2Papel : 'revisao',
+    p2Papel: ['reserva', 'revisao', 'tudo'].includes(payload?.p2Papel) ? payload.p2Papel : 'tudo', papelV: 2,
     cropScale: Math.max(2, Math.min(4, Number(payload?.cropScale) || 3)),
     autoDetectFigures: payload?.autoDetectFigures !== false,
     disableFontFace: Boolean(payload?.disableFontFace),
@@ -1011,10 +1013,17 @@ const PROP_AI_USE = 'CS_AI_USE', PROP_AI_MODELS = 'CS_AI_MODELS', PROP_AI_KEY2 =
 
 /** As cotas diárias do Google zeram à meia-noite do horário do Pacífico. */
 function aiDay_() { return Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM-dd'); }
+/** Pedidos em andamento agora, por modelo. Fica só no cache: se algo falhar, some sozinho em 1 minuto. */
+function aiVoo_() {
+  try { const o = JSON.parse(CacheService.getScriptCache().get('ia_voo') || '{}'), t = Date.now() - 60000; Object.keys(o).forEach(function (k) { o[k] = o[k].filter(function (x) { return x > t; }); if (!o[k].length) delete o[k]; }); return o; } catch (e) { return {}; }
+}
+function aiVooMuda_(ks, id, sai) {
+  try { const o = aiVoo_(); ks.forEach(function (k) { if (sai) { const i = (o[k] || []).indexOf(id); if (i >= 0) o[k].splice(i, 1); } else (o[k] = o[k] || []).push(id); }); CacheService.getScriptCache().put('ia_voo', JSON.stringify(o), 90); } catch (e) {}
+}
 function aiUse_() {
   const o = safeJsonParse_(getScriptProps_().getProperty(PROP_AI_USE), {});
   if (o.dia === aiDay_() && o.m) return o;
-  const lim = {}; Object.keys(o.m || {}).forEach(function (k) { if (o.m[k].lim || o.m[k].img) lim[k] = { n: 0, err: 0, lim: o.m[k].lim || 0, img: o.m[k].img || 0 }; });
+  const lim = {}; Object.keys(o.m || {}).forEach(function (k) { if (o.m[k].lim || o.m[k].img || o.m[k].ms) lim[k] = { n: 0, err: 0, lim: o.m[k].lim || 0, img: o.m[k].img || 0, ms: o.m[k].ms || 0 }; });
   return { dia: aiDay_(), m: lim };
 }
 /** list: [{ k: modelo, ok, err: Error }] */
@@ -1025,15 +1034,17 @@ function aiMark_(list) {
     const use = aiUse_();
     list.forEach(function (x) {
       const u = use.m[x.k] || (use.m[x.k] = { n: 0, err: 0 });
-      u.t = Date.now();
-      if (x.ok) { u.n++; u.ate = 0; u.dia = 0; u.msg = ''; return; }
+      u.c = Math.round(((u.c || 0) * Math.exp(-(Date.now() - (u.t || 0)) / 90000) + 1) * 100) / 100; u.t = Date.now();
+      if (x.ok) { u.f = 0; if (x.ms) u.ms = Math.round(u.ms ? u.ms * 0.7 + x.ms * 0.3 : x.ms); u.n++; u.ate = 0; u.dia = 0; u.msg = ''; return; }
       const e = x.err || {}; u.err++; u.msg = String(e.message || '').slice(0, 140);
       if (e.semImagem) { u.img = Date.now() + 7 * 24 * 3600 * 1000; u.err--; u.msg = 'Lê só texto'; return; }
+      u.f = Math.min(5, (u.f || 0) + 1);
       if (e.limiteDia) u.lim = e.limiteDia;
       if (e.fimDoDia) u.dia = 1;
-      else if (e.httpCode === 429) u.ate = Date.now() + Math.min(120000, e.espera || 30000);
+      else if (e.httpCode === 429) u.ate = Date.now() + Math.min(600000, e.espera || 30000 * Math.pow(2, u.f - 1)); // falhou de novo: espera o dobro
       else if (e.httpCode === 404 || e.semSuporte) u.ate = Date.now() + 6 * 3600 * 1000;
-      else if (e.httpCode >= 500 && !e.vazia) u.ate = Date.now() + 20000;
+      else if (e.httpCode >= 500 && !e.vazia) u.ate = Date.now() + Math.min(600000, 20000 * Math.pow(2, u.f - 1));
+      else if (e.vazia && u.f >= 3) u.ate = Date.now() + 120000; // responde, mas nada aproveitável
     });
     getScriptProps_().setProperty(PROP_AI_USE, JSON.stringify(use)); return use;
   } catch (e) { Logger.log('Medidor da IA: ' + e.message); } finally { if (got) try { lock.releaseLock(); } catch (e) {} }
@@ -1070,8 +1081,6 @@ function aiChainPdf_(cfg, apiKey, tarefa) {
   const a = aiChain_(cfg, apiKey, tarefa, true), lista = a.lista.slice(), extra = aiExtras_(cfg, 'Texto').concat(aiExtras_(cfg, 'Modelos'));
   if (cfg.provider === 'gemini') aiPool_(cfg, apiKey).gemma.forEach(function (m) { extra.push({ k: m, p: 1 }); });
   const ex = extra.filter(function (c, i) { return !lista.some(function (x) { return x.k === c.k; }) && extra.findIndex(function (x) { return x.k === c.k; }) === i; }).map(function (c) { return { k: c.k, p: c.p, t: true }; });
-  // "tudo": o provedor extra divide o trabalho com o Gemini
-  if (cfg.p2Papel === 'tudo' && ex.length && ex[0].p > 1 && lista.length) return { lista: [lista[0], ex[0]].concat(lista.slice(1), ex.slice(1)), dividir: 2 };
   return { lista: lista.concat(ex), dividir: a.dividir };
 }
 /** O pedido para um modelo que não recebe imagem nem PDF. */
@@ -1098,8 +1107,9 @@ const p2 = comPdf ? [] : aiExtras_(cfg, 'Modelos'), p2t = comPdf ? [] : aiExtras
     add(tarefa === 'dificil' ? cfg.modelPro : cfg.modelFast); add(tarefa === 'dificil' ? cfg.modelFast : cfg.modelPro);
   }
   String(cfg.modelReserve || '').split(',').forEach(function (m) { add(m); });
-  // "tudo": o secundário também divide a leitura das páginas com o principal
-  if (tarefa === 'ler' && papel === 'tudo' && p2.length) { add(p2[0].k, p2[0].p); const i = chain.findIndex(function (c) { return c.p > 1; }); if (i > 0) { const x = chain.splice(i, 1)[0]; chain.splice(Math.min(1, chain.length), 0, x); dividir = Math.min(dividir + 1, chain.length); } }
+  // "tudo": até dois modelos de imagem de cada provedor entram no rodízio com o principal; aiOrder_ escolhe quem está livre
+  if (tarefa === 'ler' && papel === 'tudo') { const conta = {}, roda = p2.filter(function (m) { conta[m.p] = (conta[m.p] || 0) + 1; return conta[m.p] <= 2 && !chain.some(function (c) { return c.k === m.k; }); }); chain.splice.apply(chain, [Math.min(dividir, chain.length), 0].concat(roda)); if (chain.length) dividir = Math.min(dividir, chain.length - roda.length) + roda.length; }
+  if (tarefa === 'texto' && papel !== 'reserva') dividir = Math.max(1, Math.min(4, chain.filter(function (c) { return c.p > 1; }).length));
   p2.concat(p2t).forEach(function (m) { add(m.k, m.p); });
   return { lista: chain, dividir: dividir };
 }
@@ -1107,8 +1117,13 @@ const p2 = comPdf ? [] : aiExtras_(cfg, 'Modelos'), p2t = comPdf ? [] : aiExtras
 function aiOrder_(ch, extra, uso) {
   const use = uso || aiUse_(), now = Date.now();
   const busy = function (c) { const u = use.m[c.k]; return u ? (u.dia ? 2 : (u.ate || 0) > now ? 1 : 0) : 0; };
-  const load = function (c) { return ((extra || {})[c.k] || 0) * 1e15 + ((use.m[c.k] || {}).t || 0); };
-  const head = ch.lista.slice(0, ch.dividir).sort(function (a, b) { return load(a) - load(b); });
+  // rodízio: vai para quem tem menos pedidos em andamento e recentes, contando a rapidez, as falhas seguidas e a cota que resta
+  const voo = ch.dividir > 1 ? aiVoo_() : {}, load = {}; ch.lista.slice(0, ch.dividir).forEach(function (c) {
+    const u = use.m[c.k] || {}, rec = (u.c || 0) * Math.exp(-(now - (u.t || 0)) / 90000), fila = ((extra || {})[c.k] || 0) + (voo[c.k] || []).length;
+    const peso = Math.max(0.5, Math.min(4, (u.ms || 8000) / 8000)) * (1 + (u.f || 0)) / (u.lim ? Math.max(0.1, 1 - (u.n || 0) / u.lim) : 1);
+    load[c.k] = (fila * 3 + rec + 1) * peso;
+  });
+  const head = ch.lista.slice(0, ch.dividir).sort(function (a, b) { return load[a.k] - load[b.k]; });
   const all = head.concat(ch.lista.slice(ch.dividir));
   return [0, 1, 2].reduce(function (o, n) { return o.concat(all.filter(function (c) { return busy(c) === n; })); }, []);
 }
@@ -1194,15 +1209,18 @@ function aiGenerateCore_(user, req) {
       const c = order[i], u = uso.m[c.k] || {};
       if (u.dia && order.some(function (o) { return !(uso.m[o.k] || {}).dia; })) { tipos.cota++; continue; } // cota do dia acabou
       if (x.images.length && !x.texto && aiSoTexto_(c.k, uso)) { tipos.chave++; if (!lastErr) lastErr = new Error('os modelos livres agora leem só texto, e esta página é imagem'); continue; } // não lê imagem e não há texto desta página
+      const ini = Date.now(), voa = x.ch.dividir > 1; if (voa) aiVooMuda_([c.k], ini);
       try {
         const pede = function () { const r = aiRequest_(x.cfg, x.key, c, x.prompt, x.images, x.json, x.pdf, x.texto); return aiParse_(UrlFetchApp.fetch(r.url, r), c); };
         let text; try { text = pede(); } catch (e) { if (!e.semImagem || !x.texto) throw e; marca([{ k: c.k, err: e }]); text = pede(); } // recusou a imagem: tenta com o texto
         let out = text; if (x.json) try { out = parseJsonLoose_(text); } catch (e) { e.vazia = true; throw e; } // respondeu, mas não dá para usar
-        marca([{ k: c.k, ok: true }]); aiAssina_(out, c, x);
+        if (voa) aiVooMuda_([c.k], ini, true);
+        marca([{ k: c.k, ok: true, ms: x.images.length ? Date.now() - ini : 0 }]); aiAssina_(out, c, x);
         logAction_(user.email, 'AI_CALL', c.k + (c === x.ch.lista[0] ? '' : ' (alternativo)'));
         aiCachePut_(ck, out);
         return out;
       } catch (e) {
+        if (voa) aiVooMuda_([c.k], ini, true);
         lastErr = e; marca([{ k: c.k, err: e }]); tipos[aiMotivo_(e)]++;
         if ((e.httpCode === 401 || e.httpCode === 403) && c.p === 1 && !x.cfg.p2Url && !x.cfg.p3Url) { volta = 9; break; } // chave ou permissão: trocar de modelo não resolve
       }
@@ -1231,7 +1249,9 @@ function aiGenerateMany_(user, todos) {
 function aiGenerateMany2_(user, reqs) {
   if (reqs.length < 2) return reqs.map(function (r) { try { return { res: aiGenerateCore_(user, r) }; } catch (e) { return { erro: e }; } });
   const load = {}, uso = aiUse_(), prep = reqs.map(function (r) { const x = aiPrep_(r), c = aiOrder_(x.ch, load, uso)[0]; load[c.k] = (load[c.k] || 0) + 1; return { x: x, c: c, r: aiRequest_(x.cfg, x.key, c, x.prompt, x.images, x.json, x.pdf, x.texto) }; });
+  const voa = prep.map(function (p) { return p.c.k; }), vid = Date.now(); aiVooMuda_(voa, vid);
   let resp; try { resp = UrlFetchApp.fetchAll(prep.map(function (p) { return p.r; })); } catch (e) { resp = []; }
+  aiVooMuda_(voa, vid, true);
   const marks = [], out = prep.map(function (p, i) {
     try { if (!resp[i]) throw new Error('sem resposta'); const t = aiParse_(resp[i], p.c), v = p.x.json ? parseJsonLoose_(t) : t; marks.push({ k: p.c.k, ok: true }); aiAssina_(v, p.c, p.x); aiCachePut_(aiCache_(reqs[i]), v); return { res: v }; }
     catch (e) { marks.push({ k: p.c.k, err: e }); return { erro: e }; }
@@ -2271,12 +2291,18 @@ function applySolutionsCore_(user, criteria, list) {
     const fresh = getAllQuestionsServer_();
     const updated = [];
     const toWrite = [];
-    let pendAdded = 0;
+    let pendAdded = 0, gabs = 0;
     prepared.forEach(function (it) {
       const cur = fresh.find(function (x) { return x.id === it.q.id; });
       if (!cur) return;
       const s = it.s;
-      if (it.manter) { updated.push(stripRowIndex_(cur)); return; }
+      const antesGab = cur.gabarito, g = gabDaSolucao_(cur, s.texto || s.solucao);
+      if (g) { cur.gabarito = g; if (cur.tipo === 'discursiva') cur.tipo = 'objetiva'; if (g !== antesGab) gabs++; }
+      if (it.manter) {
+        const f0 = s.texto && cur.figuras.find(function (f) { return f.papel === 'solucao'; }), novoTxt = f0 && (!f0.txt || /^\(sem texto/.test(f0.txt)); if (novoTxt) f0.txt = solResumo_(s.texto);
+        if (g !== '' && g !== antesGab || novoTxt) { cur.updatedAt = Date.now(); toWrite.push(cur); }
+        updated.push(stripRowIndex_(cur)); return;
+      }
       const text = String(s.solucao || '').trim();
       const prev = String(cur.solucao || '').trim();
       cur.solucao = joinSolution_(prev, text, !!(criteria && criteria.atualizar) && cur.revisado.indexOf('h:') !== 0);
@@ -2300,7 +2326,7 @@ function applySolutionsCore_(user, criteria, list) {
     writeQuestionRowsBulk_(sh, toWrite);
     toWrite.length && prepared.forEach(function (it) { (it.s._troca || []).forEach(function (id) { trashDriveFileSafe_(id); }); });
     if (updated.length) logAction_(user.email, 'APPLY_SOLUCAO', updated.length + ' solução(ões) em ' + (originFile || importId || (fonte + ' ' + ano)));
-    return { matched: updated.length, unmatched: unmatched, unmatchedItems: unmatchedItems, updated: updated, ids: ids, pendAdded: pendAdded };
+    return { matched: updated.length, unmatched: unmatched, unmatchedItems: unmatchedItems, updated: updated, ids: ids, pendAdded: pendAdded, gabs: gabs };
   });
 }
 
@@ -4186,10 +4212,9 @@ function structuralFixes_(q, imp) {
     if (!q[k[0]] && !fix[k[0]] && (meta[k[0]] || h[k[0]])) { fix[k[0]] = String(meta[k[0]] || h[k[0]]).slice(0, k[1]); why.push('Preenchido: ' + k[0] + ' ' + fix[k[0]]); }
   });
   // gabarito escrito na própria solução
-  if (tipo === 'objetiva' && sol) {
-    const ls = {};
-    (sol.match(/(?:[Aa]lternativa|[Rr]esposta|[Ll]etra|[Oo]p[çc][ãa]o)(?:\s+(?:correta|certa))?\s*(?:é|:)?\s*(?:a\s+)?(?:letra\s+)?(?:\([A-E]\)|[A-E](?=\s*(?:[.,;)\n]|$)))/g) || []).forEach(function (x) { ls[x.replace(/\)$/, '').slice(-1)] = 1; });
-    const l = Object.keys(ls);
+  const lg = tipo === 'objetiva' ? solGab_([sol, solText_(Object.assign({}, q, { solucao: '' }))].join(' ').trim()).l : '';
+  if (lg) {
+    const l = [lg];
     if (l.length === 1 && !q.gabarito) { fix.gabarito = l[0]; why.push('Gabarito ' + l[0] + ' tirado da solução'); }
     else if (l.length === 1 && q.gabarito !== l[0]) { fix.status = 'revisar'; why.push('Confira: o gabarito é ' + q.gabarito + ', mas a solução diz ' + l[0]); }
   }
@@ -4770,8 +4795,59 @@ function solAssign_(ix, itens, livre, veto) {
   return r;
 }
 
-const SOL_GAB_RE = /(?:alternativa|op[çc][ãa]o|letra|resposta)\s*(?:correta\s*)?(?:[ée]\s*(?:a\s*)?)?(?:letra\s*)?:?\s*\(?([A-E])\b(?!\s*[a-zà-ú=+])/;
-function solLetra_(txt) { const m = String(txt || '').slice(0, 160).match(/\(?\s*alternativa\s*:?\s*\(?([A-E])\b/i) || String(txt || '').slice(-160).match(SOL_GAB_RE); return m ? m[1].toUpperCase() : ''; }
+const SOL_ROT_ = '(?:[Aa]lte(?:rn|m)ativa|ALTE(?:RN|M)ATIVA|[Oo]p[çc][ãa]o|OP[ÇC][ÃA]O|[Ll]etra|LETRA|[Rr]esposta|RESPOSTA|[Gg]abarito|GABARITO)';
+const SOL_CERTA_ = '(?:\\s+(?:correta|certa|CORRETA|CERTA))?\\s*[:.–—-]?\\s*(?:[éÉ]\\s+)?(?:[aA]\\s+)?(?:(?:da|de)\\s+)?(?:[Aa]lternativa|ALTERNATIVA|[Ll]etra|LETRA|[Oo]p[çc][ãa]o)?\\s*[:–—-]?\\s*[(\\["“\']?\\s*';
+const SOL_INI_ = new RegExp('^\\s*(?:(?:[Ss]olu[çc][ãa]o|SOLU[ÇC][ÃA]O)\\s*(?:da\\s+)?)?(?:N\\s*[1-3]\\s*Q\\s*\\d{1,2}|(?:[Qq]uest[ãa]o|QUEST[ÃA]O)\\s*\\d{1,2}|\\d{1,2})?\\s*[ªº.)–—:-]*\\s*(?:(?:[Ss]olu[çc][ãa]o|SOLU[ÇC][ÃA]O)\\s*[:.–—-]?)?\\s*[(\\[]?\\s*' + SOL_ROT_ + SOL_CERTA_ + '([A-E])(?![A-Za-zÀ-ú0-9])');
+const SOL_NUM_ = /^\s*(?:N\s*[1-3]\s*Q\s*\d{1,2}|(?:[Qq]uest[ãa]o|QUEST[ÃA]O)\s*\d{1,2}|\d{1,2})\s*[ªº.)–—:-]*\s*[(\[]\s*([A-E])\s*[)\]]/;
+/**
+ * Letra da resposta escrita na solução. firme: está no cabeçalho ("Questão 1 – Alternativa C", mesmo em linhas separadas).
+ * No meio do texto só vale quando não há dúvida: "a alternativa A é falsa" não conta, e duas letras diferentes só valem se a última for a conclusão.
+ */
+function solGab_(txt) {
+  const t = String(txt || '').replace(/\$|\\(?:text|mathrm|mathbf|textbf)\{([^}]*)\}/g, '$1').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(); if (!t) return { l: '', firme: false };
+  const artigo = function (l, resto, rot) { return /^(?:resposta|gabarito)/i.test(rot) && /[AE]/.test(l) && /^\s+(?!(?:[ée]|est[áa]|pois|porque)\b)[a-zà-ú]/.test(resto); }; // "Resposta: A área é 5"
+  let m = t.match(SOL_INI_); if (m && !artigo(m[1], t.slice(m[0].length), (m[0].match(new RegExp(SOL_ROT_)) || [''])[0])) return { l: m[1], firme: true };
+  m = t.match(SOL_NUM_); if (m) return { l: m[1], firme: true };
+  const re = new RegExp('(' + SOL_ROT_ + ')' + SOL_CERTA_ + '([A-E])(?![A-Za-zÀ-ú0-9])', 'g'), l = []; let x;
+  while ((x = re.exec(t))) {
+    const fim = t.slice(re.lastIndex), nao = /^\s*["”)\]']?\s*(?:(?:[ée]|est[áa]|fica|era)\s+)?(?:n[ãa]o\b|falsa|incorreta|errada|imposs|descartad|eliminad)/i.test(fim), antes = t.slice(Math.max(0, x.index - 45), x.index);
+    if (nao || /(?:n[ãa]o|elimina\w*|descarta\w*|exceto|menos)\s+(?:[ée]\s+)?(?:a\s+)?$/i.test(antes) || artigo(x[2], fim, x[1])) continue;
+    const conc = /certa|correta|resposta|gabarito/i.test(x[0]) || /(?:portanto|logo|assim|resposta|correta|certa|conclu\w*)[^.;]*$/i.test(antes) || /^\s*["”)\]']?\s*(?:[ée]|est[áa])\s+(?:a\s+)?(?:correta|certa|resposta|verdadeira)/i.test(fim);
+    if (/^letra/i.test(x[1]) && !conc && fim.length > 12) continue; // "a letra A no cubo"
+    l.push({ l: x[2], conc: conc });
+  }
+  const c = l.filter(function (k) { return k.conc; }), u = function (a) { return a.length && a.every(function (k) { return k.l === a[0].l; }) ? a[0].l : ''; };
+  return { l: u(c) || (c.length ? '' : u(l)), firme: false };
+}
+function solLetra_(txt) { return solGab_(txt).l; }
+/** Começo e fim da solução: a resposta costuma estar em um dos dois. */
+function solResumo_(t) { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length <= 1500 ? x : x.slice(0, 1010) + ' … ' + x.slice(-480); }
+/** Pode ter letra: objetiva, ou da 1ª fase mesmo que as alternativas tenham se perdido. */
+function podeGab_(q) { return q.tipo !== 'discursiva' || (/obmep/i.test(q.fonte) && String(q.fase) === '1' && !q.itens.length); }
+/** Gabarito que a solução dá a esta questão ('' = nada a mudar). O que uma pessoa preencheu ou revisou não é trocado. */
+function gabDaSolucao_(q, texto) {
+  if (!podeGab_(q)) return ''; const g = solGab_(texto); if (!g.l || g.l === q.gabarito) return '';
+  return !q.gabarito || (g.firme && q.revisado.indexOf('h:') !== 0) ? g.l : '';
+}
+/** Questões sem gabarito cuja solução, já no banco, diz a letra; ler: as que só têm imagem. */
+function gabPlano_(all) {
+  const tem = [], ler = [];
+  all.forEach(function (q) { if (q.gabarito || !podeGab_(q) || !solTem_(q)) return; const t = solText_(q), l = solGab_(t).l; if (l) tem.push({ q: q, l: l }); else if (q.figuras.some(function (f) { return f.papel === 'solucao'; }) && (t.length < 12 || /^\(sem texto/.test(t) || t.length >= 1490)) ler.push(q.id); });
+  return { tem: tem, ler: ler };
+}
+function apiGabSolucoes(token) {
+  const u = requireAuth_(token, ['admin', 'professor']);
+  return withLock_(function () {
+    const p = gabPlano_(getAllQuestionsServer_()), revs = [], out = [];
+    p.tem.forEach(function (x) {
+      const q = x.q, antes = questionToRow_(q), pre = isReviewed_(q) ? q.revisado.slice(0, 2) : '';
+      q.gabarito = x.l; if (q.tipo === 'discursiva') q.tipo = 'objetiva'; q.updatedAt = Date.now(); if (pre) q.revisado = pre + textHash_(q);
+      revs.push(revRow_({ q: q, acao: 'corrigir', motivo: 'Gabarito ' + x.l + ' tirado da solução', conf: 0.95, status: 'aplicada', por: u.email, rows: [antes], after: [q] })); out.push({ id: q.id, gabarito: x.l, tipo: q.tipo });
+    });
+    if (out.length) { appendRevs_(revs); writeQuestionRowsBulk_(getSpreadsheet_().getSheetByName(SHEET_NAMES.QUESTIONS), p.tem.map(function (x) { return x.q; })); logAction_(u.email, 'APPLY_GABARITO', out.length + ' pelas soluções do banco'); }
+    return { feitos: out, ler: p.ler };
+  });
+}
 function solNItens_(q) { const r = {}; (q.figuras || []).forEach(function (f) { if (f.papel === 'solucao' && f.ref) r[f.ref] = 1; }); (String(q.solucao || '').match(/(?:^|\n)\s*\(?[a-h]\)/g) || []).forEach(function (x) { r[x.replace(/[^a-h]/g, '')] = 1; }); return Object.keys(r).length; }
 function solTem_(q) { return !!(String(q.solucao || '').trim() || (q.figuras || []).some(function (f) { return f.papel === 'solucao'; }) || (q.figPendentes && q.figPendentes.lista.some(function (f) { return f.papel === 'solucao'; }))); }
 
@@ -5357,7 +5433,7 @@ function faxinaPlano_() {
 }
 function apiFaxina(token, aplicar) {
   const user = requireAuth_(token, ['admin', 'professor']); let p = faxinaPlano_();
-  const conta = function (p) { return { lixo: p.lixo.length, ident: p.ident.length, sol: p.sol.length, imps: p.imps.length, duvida: p.duvida.length, exemplos: { lixo: p.lixo.slice(0, 4).map(function (q) { return q.originFile + ', nº ' + q.numero; }), ident: p.ident.slice(0, 4).map(function (x) { return x.q.originFile + ': ' + solRotulo_(x.q) + ' → ' + solRotulo_(Object.assign({}, x.q, x.n)); }) } }; }, res = conta(p);
+  const conta = function (p) { return { lixo: p.lixo.length, ident: p.ident.length, sol: p.sol.length, imps: p.imps.length, duvida: p.duvida.length, gab: (function (g) { return { n: g.tem.length, ler: g.ler }; })(gabPlano_(getAllQuestionsServer_())), exemplos: { lixo: p.lixo.slice(0, 4).map(function (q) { return q.originFile + ', nº ' + q.numero; }), ident: p.ident.slice(0, 4).map(function (x) { return x.q.originFile + ': ' + solRotulo_(x.q) + ' → ' + solRotulo_(Object.assign({}, x.q, x.n)); }) } }; }, res = conta(p);
   if (!aplicar) return res;
   withLock_(function () {
     p = faxinaPlano_(); const sh = getSpreadsheet_().getSheetByName(SHEET_NAMES.QUESTIONS), muda = {}, revs = [], antes = {};

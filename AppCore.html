@@ -1,4 +1,4 @@
-<script data-primo="12.3">
+<script data-primo="12.4">
     'use strict';
     const VERSAO = '11.2';
 
@@ -1401,7 +1401,7 @@
     }
 
     /* ---- Situação de cada prova ---- */
-    const Cp = { f: '', nv: '', q: '', mais: 0, ocup: '', reli: new Set() };
+    const Cp = { f: '', nv: '', q: '', mais: 0, ocup: '', reli: new Set(), gabLido: new Set() };
     const CP_FALTA = { gab: 'gabarito', sol: 'solução', fig: 'figura por recortar', ass: 'assunto' };
     const cpFalta = (q) => [isObjectiveQuestion(q) && !q.gabarito && 'gab', !temSol(q) && 'sol', q.figPendentes?.lista?.length && 'fig', !q.assunto && 'ass'].filter(Boolean);
     const cpKey = (o) => [String(o.fonte || '').trim() || 'Sem fonte', String(o.ano || ''), String(o.fase || ''), String(o.nivel || '')].join('|');
@@ -1428,7 +1428,7 @@
       const c = { gab: 0, sol: 0, fig: 0, ass: 0 }; let ok = 0; Q.forEach((q) => { const f = cpFalta(q); if (!f.length) ok++; f.forEach((k) => c[k]++); });
       const tarefa = (k, n, t, d, b) => (n ? `<li><b>${n}</b><div><strong>${t}</strong><p>${d}</p></div><button type="button" class="btn btn-sm" data-act="cpFaz" data-s0="${k}" ${Cp.ocup ? 'disabled' : ''}>${Cp.ocup === k ? 'Fazendo…' : b}</button></li>` : '');
       const F = Cp.fax, nF = F ? F.lixo + F.ident + F.sol + F.imps + (F.duvida || 0) : 0;
-      const li = [tarefa('fax', nF, nF === 1 ? 'erro de importação para arrumar' : 'erros de importação para arrumar', F ? [F.lixo && `${plural(F.lixo, 'questão falsa', 'questões falsas')} (texto de solução)`, F.ident && `${plural(F.ident, 'questão', 'questões')} com fase, nível ou ano trocado`, F.sol && `${plural(F.sol, 'solução', 'soluções')} de outra prova`, F.imps && `${plural(F.imps, 'PDF guardado', 'PDFs guardados')} com o tipo errado`, F.duvida && `${plural(F.duvida, 'questão', 'questões')} para você conferir`].filter(Boolean).join('; ') + '.' : '', 'Arrumar'), tarefa('txt', L.txt.length, L.txt.length === 1 ? 'questão com texto a arrumar' : 'questões com texto a arrumar', 'Espaço que faltou e fórmula que apareceu como código. Nenhuma palavra ou número muda.', 'Arrumar'), tarefa('ass', L.ass.length, L.ass.length === 1 ? 'questão com assunto reconhecido' : 'questões com assunto reconhecido', `Pelas palavras do enunciado.${c.ass > L.ass.length ? ` Outras ${c.ass - L.ass.length} ficaram em dúvida e não são mexidas.` : ''}`, 'Classificar'), tarefa('pdf', L.pdf.length, L.pdf.length === 1 ? 'PDF guardado para reler' : 'PDFs guardados para reler', 'Soluções e gabaritos que você já enviou e que ainda têm resposta para dar.', 'Reler')].join('');
+      const li = [tarefa('fax', nF, nF === 1 ? 'erro de importação para arrumar' : 'erros de importação para arrumar', F ? [F.lixo && `${plural(F.lixo, 'questão falsa', 'questões falsas')} (texto de solução)`, F.ident && `${plural(F.ident, 'questão', 'questões')} com fase, nível ou ano trocado`, F.sol && `${plural(F.sol, 'solução', 'soluções')} de outra prova`, F.imps && `${plural(F.imps, 'PDF guardado', 'PDFs guardados')} com o tipo errado`, F.duvida && `${plural(F.duvida, 'questão', 'questões')} para você conferir`].filter(Boolean).join('; ') + '.' : '', 'Arrumar'), tarefa('gab', cpGabN(), cpGabN() === 1 ? 'gabarito para buscar na solução' : 'gabaritos para buscar nas soluções', 'A letra está na solução que já está no banco. As que são imagem são lidas aqui, sem IA. O que você já preencheu não muda.', 'Buscar'), tarefa('txt', L.txt.length, L.txt.length === 1 ? 'questão com texto a arrumar' : 'questões com texto a arrumar', 'Espaço que faltou e fórmula que apareceu como código. Nenhuma palavra ou número muda.', 'Arrumar'), tarefa('ass', L.ass.length, L.ass.length === 1 ? 'questão com assunto reconhecido' : 'questões com assunto reconhecido', `Pelas palavras do enunciado.${c.ass > L.ass.length ? ` Outras ${c.ass - L.ass.length} ficaram em dúvida e não são mexidas.` : ''}`, 'Classificar'), tarefa('pdf', L.pdf.length, L.pdf.length === 1 ? 'PDF guardado para reler' : 'PDFs guardados para reler', 'Soluções e gabaritos que você já enviou e que ainda têm resposta para dar.', 'Reler')].join('');
       const f = { '': () => true, q: (e) => e.falta.q, gab: (e) => e.falta.gab, sol: (e) => e.falta.sol, fig: (e) => e.falta.fig, ok: (e) => e.pronta }, vis = all.filter((e) => f[Cp.f](e) && (!Cp.nv || e.nivel === Cp.nv)), lim = 24 + Cp.mais * 36;
       const chip = (k, t) => `<button type="button" class="seg-btn ${Cp.f === k ? 'on' : ''}" data-act="cpFiltro" data-s0="${k}">${t} <b>${all.filter(f[k]).length}</b></button>`;
       const linha = (e) => { const fl = [e.falta.q && plural(e.falta.q, 'questão', 'questões'), e.falta.gab && plural(e.falta.gab, 'gabarito', 'gabaritos'), e.falta.sol && plural(e.falta.sol, 'solução', 'soluções'), e.falta.fig && plural(e.falta.fig, 'figura', 'figuras')].filter(Boolean);
@@ -1436,7 +1436,7 @@
           <div class="cp-b">${Array.from({ length: Math.min(60, e.total) }, (_, i) => { const x = e.n.get(i + 1), t = !x ? 'não está no banco' : x.f.length ? `falta ${x.f.map((k) => CP_FALTA[k]).join(', ')}` : 'completa'; return x ? `<button type="button" class="cp-o ${x.f.length ? 'me' : 'ch'}" style="--p:${100 - x.f.length * 25}%" data-act="cpAbre" data-s0="${esc(x.q.id)}" title="Questão ${i + 1}: ${t}" aria-label="Questão ${i + 1}: ${t}">${i + 1}</button>` : `<span class="cp-o" title="Questão ${i + 1}: ${t}">${i + 1}</span>`; }).join('')}</div>
           <div class="cp-x">${e.pronta ? '<span class="chip ok">Completa</span>' : `<span class="small mut">${fl.length ? `Falta: ${fl.join(', ')}` : 'Falta assunto'}</span>${e.src.some((j) => !Cp.reli.has(j.id)) ? `<button type="button" class="btn btn-xs" data-act="cpRele" data-s0="${esc(e.k)}">Reler o PDF</button>` : e.falta.gab || e.falta.sol || e.falta.q ? `<button type="button" class="btn btn-xs btn-soft" data-act="cpEnviar" data-s0="${esc(e.k)}">Enviar PDF</button>` : ''}`}</div></article>`; };
       box.innerHTML = `<section class="cp-topo"><div class="cp-g" style="--p:${Math.round(ok / Q.length * 100)}" role="img" aria-label="${Math.round(ok / Q.length * 100)}% das questões completas"><b>${Math.round(ok / Q.length * 100)}%</b></div><div><h2>${ok} de ${plural(Q.length, 'questão completa', 'questões completas')}</h2><p>Completa é a que tem gabarito, solução, assunto e figuras no lugar.</p><ul class="cp-c">${[['gab', 'sem gabarito', { fStatus: 'semgab' }], ['sol', 'sem solução', { fStatus: 'semsol' }], ['ass', 'sem assunto', { fAssunto: '-' }]].map(([k, t, g]) => (c[k] ? `<li><button type="button" ${goAttr(g)}><b>${c[k]}</b> ${t}</button></li>` : '')).join('')}${c.fig ? `<li><button type="button" data-act="switchTab" data-s0="recortes"><b>${c.fig}</b> com figura por recortar</button></li>` : ''}</ul></div></section>
-        ${li ? `<section class="card cp-l"><div class="home-h"><h2>Dá para resolver agora, sem gastar IA</h2>${[L.txt, L.ass, L.pdf].filter((x) => x.length).length > 1 ? `<button type="button" class="btn btn-accent" data-act="cpFaz" data-s0="tudo" ${Cp.ocup ? 'disabled' : ''}>${Cp.ocup ? 'Fazendo…' : 'Fazer tudo'}</button>` : ''}</div><ul>${li}</ul></section>` : ''}
+        ${li ? `<section class="card cp-l"><div class="home-h"><h2>Dá para resolver agora, sem gastar IA</h2>${[L.txt.length, L.ass.length, L.pdf.length, cpGabN()].filter(Boolean).length > 1 ? `<button type="button" class="btn btn-accent" data-act="cpFaz" data-s0="tudo" ${Cp.ocup ? 'disabled' : ''}>${Cp.ocup ? 'Fazendo…' : 'Fazer tudo'}</button>` : ''}</div><ul>${li}</ul></section>` : ''}
         <section class="cp-p"><div class="home-h"><h2>Prova por prova</h2><p class="cp-leg"><span class="cp-o ch"></span>completa <span class="cp-o me" style="--p:50%"></span>falta algo <span class="cp-o"></span>não está no banco</p></div>
         <div class="cp-f"><div class="seg">${chip('', 'Todas')}${chip('q', 'Falta questão')}${chip('gab', 'Falta gabarito')}${chip('sol', 'Falta solução')}${chip('fig', 'Falta figura')}${chip('ok', 'Completas')}</div><select class="select" data-change="cpNivel" data-s0="@value" aria-label="Nível"><option value="">Todos os níveis</option>${[1, 2, 3].map((n) => `<option value="${n}" ${Cp.nv === String(n) ? 'selected' : ''}>Nível ${n}</option>`).join('')}</select></div>
         ${vis.length ? vis.slice(0, lim).map((e, i) => `${!i || vis[i - 1].ano !== e.ano ? `<h3 class="cp-a">${esc(e.ano || 'Sem ano')}</h3>` : ''}${linha(e)}`).join('') : '<p class="empty-note">Nenhuma prova com este filtro.</p>'}${vis.length > lim ? `<button type="button" class="btn" data-act="cpMais">Mostrar mais ${Math.min(36, vis.length - lim)} de ${vis.length - lim}</button>` : ''}</section>`;
@@ -1455,6 +1455,24 @@
       renderQueue(); updateBadges(); processQueue().then(cpVivo); toast(`${plural(l.length, 'PDF entrou', 'PDFs entraram')} na fila. Deixe esta aba aberta; o andamento aparece no alto.`, 'ok', 7000);
     }
     ACTIONS.cpRele = (k) => { const e = Cp.all.find((x) => x.k === k); if (e) { cpRele(e.src.filter((j) => !Cp.reli.has(j.id))); renderCompletar(); } };
+    /** Soluções que dizem a letra (ou que ainda precisam ser lidas) em questões sem gabarito. */
+    const cpGabN = () => { const g = Cp.fax?.gab; return g ? g.n + g.ler.filter((id) => !Cp.gabLido.has(id)).length : 0; };
+    async function lerTira(f) {
+      const src = f.dataUrl || state.figCache.get(f.fileId); if (!src) return ''; const im = await Figuras.loadImage(src), k = Math.min(2, Math.max(1, 1300 / im.naturalWidth)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
+      const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); return (await Ocr.read(c, [0, 0, 1000, 1000])).filter((x) => x.conf > 45).map((x) => x.texto).join(' ');
+    }
+    async function cpGabaritos() {
+      let n = 0; const poe = async () => { const r = await callServer('apiGabSolucoes', state.token); r.feitos.forEach((u) => { const q = state.questions.find((x) => x.id === u.id); if (q) { q.gabarito = u.gabarito; q.tipo = u.tipo; } }); n += r.feitos.length; return r.ler; };
+      const l = (await poe()).filter((id) => !Cp.gabLido.has(id)).map((id) => state.questions.find((q) => q.id === id)).filter((q) => q && solFigs(q).length), env = [], manda = async () => { if (env.length) await callServer('apiSolTexto', state.token, env.splice(0)); };
+      for (let i = 0; i < l.length; i++) {
+        document.querySelectorAll('[data-act="cpFaz"][data-s0="gab"]').forEach((b) => { b.textContent = `Lendo ${i + 1} de ${l.length}`; });
+        const F = solFigs(l[i]), a = F[0], z = F[F.length - 1], velho = String(a.txt || '').replace(/^\(sem texto.*$/, ''), falta = [a, z].map((f) => f.fileId).filter((f) => f && !state.figCache.has(f));
+        try { if (falta.length) await prefetchVisibleFigures([...new Set(falta)]); const t1 = velho ? velho.slice(0, 990) : (await lerTira(a)).slice(0, 990), t2 = velho || z !== a ? await lerTira(z) : ''; env.push({ id: l[i].id, txt: [t1, t2.slice(-480)].filter((x) => x.trim()).join(' … ') || '(sem texto legível)' }); } catch (e) { console.warn('Leitura da solução:', e); }
+        Cp.gabLido.add(l[i].id); if (env.length >= 8) { await manda(); await poe(); }
+      }
+      if (env.length) { await manda(); await poe(); }
+      return n;
+    }
     async function cpFaxina() { if (Cp.faxOn) return; Cp.faxOn = true; try { Cp.fax = await callServer('apiFaxina', state.token, false); cpVivo(); } catch (e) { console.warn('Faxina:', e); } finally { Cp.faxOn = false; } }
     ACTIONS.cpFaz = async (k) => {
       if (k === 'fax') {
@@ -1465,6 +1483,7 @@
       const L = Cp.L; if (Cp.ocup) return; Cp.ocup = k; renderCompletar();
       try {
         const msg = [];
+        if ((k === 'gab' || k === 'tudo') && cpGabN()) { const n = await cpGabaritos(); if (n) msg.push(plural(n, 'gabarito preenchido', 'gabaritos preenchidos')); else if (k === 'gab') toast('Nenhuma dessas soluções diz a letra. Envie o PDF de gabarito da prova.', 'warn', 7000); Cp.fax = { ...Cp.fax, gab: { n: 0, ler: [] } }; }
         if ((k === 'txt' || k === 'tudo') && L.txt.length) msg.push(plural(await cpLote(L.txt, 'Espaços e fórmulas arrumados, sem mudar palavras'), 'texto arrumado', 'textos arrumados'));
         if ((k === 'ass' || k === 'tudo') && L.ass.length) msg.push(plural(await cpLote(L.ass, 'Assunto reconhecido pelas palavras do enunciado'), 'assunto preenchido', 'assuntos preenchidos'));
         if ((k === 'pdf' || k === 'tudo') && L.pdf.length) cpRele(L.pdf);
@@ -1664,7 +1683,7 @@
       populateModelSelect('cfgModelFast', [], s.modelFast || '');
       populateModelSelect('cfgModelPro', [], s.modelPro || '');
       populateModelSelect('cfgModelTexto', [], s.modelTexto || '');
-      document.getElementById('cfgParalelo').checked = s.paralelo !== false; document.getElementById('cfgP2Url').value = s.p2Url || ''; document.getElementById('cfgP2Modelos').value = s.p2Modelos || ''; document.getElementById('cfgP2Texto').value = s.p2Texto || ''; document.getElementById('cfgP2Papel').value = s.p2Papel || 'revisao'; document.getElementById('cfgP2Key').value = ''; document.getElementById('cfgP2Status').textContent = s.p2HasKey ? '(salva)' : ''; document.getElementById('cfgP3Url').value = s.p3Url || ''; document.getElementById('cfgP3Modelos').value = s.p3Modelos || ''; document.getElementById('cfgP3Texto').value = s.p3Texto || ''; document.getElementById('cfgP3Key').value = ''; document.getElementById('cfgP3Status').textContent = s.p3HasKey ? '(salva)' : '';
+      document.getElementById('cfgParalelo').checked = s.paralelo !== false; document.getElementById('cfgP2Url').value = s.p2Url || ''; document.getElementById('cfgP2Modelos').value = s.p2Modelos || ''; document.getElementById('cfgP2Texto').value = s.p2Texto || ''; document.getElementById('cfgP2Papel').value = s.p2Papel || 'tudo'; document.getElementById('cfgP2Key').value = ''; document.getElementById('cfgP2Status').textContent = s.p2HasKey ? '(salva)' : ''; document.getElementById('cfgP3Url').value = s.p3Url || ''; document.getElementById('cfgP3Modelos').value = s.p3Modelos || ''; document.getElementById('cfgP3Texto').value = s.p3Texto || ''; document.getElementById('cfgP3Key').value = ''; document.getElementById('cfgP3Status').textContent = s.p3HasKey ? '(salva)' : '';
       loadAiUsage();
       document.getElementById('cfgDisableFontFace').checked = Boolean(s.disableFontFace);
       document.getElementById('cfgUseSystemFonts').checked = Boolean(s.useSystemFonts);

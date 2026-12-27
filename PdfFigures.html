@@ -1,4 +1,4 @@
-<script data-primo="12.3">
+<script data-primo="12.4">
     'use strict';
     /* =====================================================================
        4. MOTOR PDF.JS (RENDER VETORIAL SEM QUADRADINHOS ▯)
@@ -1998,8 +1998,9 @@
         });
         // cabeçalho: linhas do alto que se repetem de página em página
         const key = (l) => l.t.replace(/\d+/g, '#').toLowerCase();
-        flow.forEach((l) => { if (l.y < l.p.H * 0.13) (topo[key(l)] = topo[key(l)] || new Set()).add(l.p.n); });
-        const cab = (l) => l.y < l.p.H * 0.13 && topo[key(l)].size >= Math.max(2, pages.length * 0.4) && !this.INICIO.slice(0, 3).some(([re]) => re.test(l.t));
+        flow.forEach((l) => { if (l.y < l.p.H * 0.13) (topo[key(l)] = topo[key(l)] || []).push({ n: l.p.n, y: l.y }); });
+        const iguais = (l) => new Set(topo[key(l)].filter((o) => Math.abs(o.y - l.y) < 10).map((o) => o.n)).size, RESP = /^\(?\s*(?:a\s+)?(?:alte(?:rn|m)ativa|resposta|gabarito|letra|op[çc][ãa]o)\b.{0,24}\b[A-E]\s*[).]*$/i;
+        const cab = (l) => l.y < l.p.H * 0.13 && iguais(l) >= Math.max(2, pages.length * 0.4) && !RESP.test(l.t) && !this.INICIO.slice(0, 3).some(([re]) => re.test(l.t));
         const bf = {}; flow.forEach((l) => { bf[l.f] = (bf[l.f] || 0) + l.t.length; }); const corpo = Object.keys(bf).sort((a, b) => bf[b] - bf[a])[0];
         // o jeito de numerar que aparece mais, em ordem crescente
         let best = [];
@@ -2179,29 +2180,29 @@
     }
     const semCota = (e) => /Nenhum modelo respondeu|Erro HTTP (429|5\d\d)|too many times/i.test(e?.message || '');
 
+    /** Começo e fim do texto: a letra da resposta costuma estar em um dos dois. */
+    const solResumo = (t) => { const x = String(t || '').replace(/\s+/g, ' ').trim(); return x.length <= 1500 ? x : `${x.slice(0, 1010)} … ${x.slice(-480)}`; };
     async function runSolucoes(job, pdf) {
       const m = job.meta; job.status = 'lendo'; job.fase = 'Recortando as soluções do PDF'; renderQueue();
       const qs = await Solucoes.ler(job, pdf); if (!qs || !qs.length) return false;
       await keepSourcePdf(job);
-      job.total = qs.length; job.feitos = 0; job.pages = []; const sem = []; let ok = 0;
+      job.total = qs.length; job.feitos = 0; job.pages = []; const sem = []; let ok = 0, ng = 0;
       const crit = { fonte: m.fonte, ano: m.ano, fase: m.fase, nivel: m.nivel, trocar: m.solTrocar !== false, importId: '', originFile: '' }, lotes = [];
       // o texto de cada solução confirma (ou corrige) a prova e a questão
       let conf = null; job.fase = 'Conferindo de que questão é cada solução'; renderQueue();
       try { conf = await callServer('apiSolPdf', state.token, { ...crit, nome: job.nome, certo: Boolean(m.certo) }, qs.map((q) => ({ numero: q.numero, nivel: q.nivel, texto: q.texto, itens: new Set(q.figuras.map((f) => f.ref).filter(Boolean)).size }))); } catch (e) { console.warn('Conferência:', e); }
       if (conf) { qs.forEach((q, i) => { q.questionId = conf.ids[i] || ''; }); if (conf.prova) { ['fonte', 'ano', 'fase', 'nivel'].forEach((k) => { m[k] = conf.prova[k]; crit[k] = conf.prova[k]; }); qs.forEach((q) => { q.nivel = ''; }); } }
       if (job.importId) qs.forEach((q) => q.figuras.forEach((f) => { f.imp = job.importId; }));
-      qs.forEach((q) => { if (q.figuras[0]) q.figuras[0].txt = String(q.texto || '').replace(/\s+/g, ' ').slice(0, 1500); });
+      qs.forEach((q) => { if (q.figuras[0]) q.figuras[0].txt = solResumo(q.texto); });
       for (let i = 0; i < qs.length; i += 2) lotes.push(qs.slice(i, i + 2));
       const grava = async (lote) => {
         if (job.cancelado) return;
-        const r = await callServer('apiApplySolutions', state.token, crit, lote.map((q) => ({ questionId: q.questionId || '', numero: q.numero, titulo: '', nivel: q.nivel, solucao: '', figuras: q.figuras })));
-        ok += r.matched || 0; (r.unmatched || []).forEach((u) => sem.push(u.numero));
+        const r = await callServer('apiApplySolutions', state.token, crit, lote.map((q) => ({ questionId: q.questionId || '', numero: q.numero, titulo: '', nivel: q.nivel, solucao: '', texto: q.texto, figuras: q.figuras })));
+        ok += r.matched || 0; ng += r.gabs || 0; (r.unmatched || []).forEach((u) => sem.push(u.numero));
         (r.updated || []).forEach((u) => { const l = lote.find((q) => (r.ids || [])[lote.indexOf(q)] === u.id), f = (u.figuras || []).filter((x) => x.papel === 'solucao'); if (l) f.slice(-l.figuras.length).forEach((x, k) => state.figCache.set(x.fileId, l.figuras[k].dataUrl)); mergeQuestion(u, true); });
         job.feitos = Math.min(job.total, job.feitos + lote.length); renderQueue();
       };
       await mapPool(lotes, 2, async (l) => { try { await grava(l); } catch (e) { try { await grava(l); } catch (e2) { l.forEach((q) => sem.push(q.numero)); job.erroMsg = e2.message; } } });
-      const gabs = qs.filter((q) => q.gab).map((q) => ({ numero: q.numero, letra: q.gab })); let ng = 0;
-      if (gabs.length) try { const a = await callServer('apiApplyGabaritos', state.token, m, gabs); ng = a.matched || 0; (a.updated || []).forEach((u) => { const q = state.questions.find((x) => x.id === u.id); if (q) q.gabarito = u.gabarito; }); } catch (e) { console.warn('Gabaritos:', e); }
       job.fase = ''; job.status = ok ? 'done' : 'err';
       job.solNote = [`${plural(ok, 'solução ligada', 'soluções ligadas')} sem IA`, job.solFura?.length && `não achei onde começam as soluções ${job.solFura.join(', ')} (página escaneada): recorte em Importar > Figuras das soluções`, conf?.prova && `pelo texto, este PDF é da prova ${conf.prova.fonte} ${conf.prova.ano}, ${conf.prova.fase}ª fase, nível ${conf.prova.nivel}`, conf?.mudou?.length && `corrigidas pelo texto: ${conf.mudou.slice(0, 4).map((x) => `${x.numero} → ${x.para}`).join('; ')}`, ng && plural(ng, 'gabarito aplicado', 'gabaritos aplicados'), sem.length && `sem questão no banco: ${sem.join(', ')}. Importe a prova ${m.fonte} ${m.ano}, ${m.fase}ª fase, nível ${m.nivel}, e envie este PDF de novo`].filter(Boolean).join(' · ');
       job.erroMsg = [job.erroMsg, job.solNote].filter(Boolean).join(' '); renderQueue(); renderBank(); updateBadges();
@@ -2941,13 +2942,13 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       });
       if (!merged.length) { job.solNote = notes.join(' · '); return; }
 
-      let matched = 0;
+      let matched = 0, ngab = 0;
       const unmatched = [];
       const criteria = { fonte: m.fonte, ano: m.ano, fase: m.fase, nivel: m.nivel, atualizar: Boolean(m.atualizar), importId: m.tipo === 'solucoes' ? '' : job.importId || '', originFile: m.tipo === 'solucoes' ? '' : job.nome };
       for (let i = 0; i < merged.length; i += 5) {
         try {
           const r = await callServer('apiApplySolutions', state.token, criteria, merged.slice(i, i + 5));
-          matched += r.matched || 0;
+          matched += r.matched || 0; ngab += r.gabs || 0;
           (r.unmatched || []).forEach((u) => unmatched.push(u.titulo || (u.numero ? `Q.${u.numero}` : '?')));
           (r.updated || []).forEach((u) => {
             const idx = state.questions.findIndex((x) => x.id === u.id);
@@ -2955,7 +2956,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
           });
         } catch (e) { console.warn('Soluções:', e); unmatched.push(`(erro: ${e.message})`); }
       }
-      notes.push(`${matched} solução(ões) ligada(s) às questões`);
+      notes.push(`${matched} solução(ões) ligada(s) às questões`); if (ngab) notes.push(`${plural(ngab, 'gabarito tirado', 'gabaritos tirados')} das soluções`);
       if (unmatched.length) notes.push(`${unmatched.length} sem questão correspondente: ${unmatched.slice(0, 4).join('; ')}${unmatched.length > 4 ? '…' : ''}`);
       if (matched) callServer('apiSolConferir', state.token, false).then((r) => { if (r.res.movidas) { refreshQuestionsFromServer(); toast(`${plural(r.res.movidas, 'solução foi', 'soluções foram')} para a questão certa. Veja em Revisor > Soluções.`, 'ok', 8000); } }).catch((e) => console.warn('Conferência:', e));
       job.solNote = notes.join(' · ');
@@ -2981,7 +2982,7 @@ Use listas vazias quando a página não tiver aquele tipo de trecho.${textHint}`
       job.semIa = 0; job.paraServidor = []; job.solucoes = []; job.gabaritos = []; job.solNote = ''; job.repetidas = 0; job.atualizadas = 0; job.juntas = 0;
       renderQueue(); updateBadges();
 
-      await mapPool(selected, Math.max(state.settings.paralelo !== false && !job.meta.background ? 3 : 1, Number(state.settings.concurrency) || 2), async (page) => {
+      await mapPool(selected, Math.max(state.settings.paralelo !== false && !job.meta.background ? 3 + (state.settings.p2Papel === 'tudo' ? [2, 3].filter((p) => state.settings[`p${p}Url`] && state.settings[`p${p}Modelos`]).length : 0) : 1, Number(state.settings.concurrency) || 2), async (page) => {
         if (job.cancelado) return;
         page.status = 'reading'; renderQueue();
         try {

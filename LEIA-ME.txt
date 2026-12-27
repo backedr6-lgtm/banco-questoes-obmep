@@ -1,4 +1,9 @@
-PRIMO (antes, Central de Simulados) - versão 12.3 (Google Apps Script)
+PRIMO (antes, Central de Simulados) - versão 12.4 (Google Apps Script)
+
+NOVO NA 12.4 (de quem já está na 12.3: Codigo, Views, AppCore e PdfFigures; de quem está na 12, 12.1 ou 12.2, os mesmos quatro)
+GABARITO: a letra é lida junto com a solução, mesmo quando "ALTERNATIVA C" vem na linha de baixo ou só no fim do texto, e vai para a mesma questão que recebeu a solução.
+BANCO ANTIGO: Questões > Completar > "gabaritos para buscar nas soluções" > Buscar.
+RODÍZIO: o segundo e o terceiro provedor também leem páginas em imagem. Cada página vai para o modelo mais livre; quem falha espera e volta sozinho. Para mudar: Ajustes > Modelo secundário > "O que o secundário e o terceiro fazem".
 
 NOVO NA 12.3 (de quem já está na 12.2: Codigo, AppCore e PdfFigures; de quem está na 12 ou 12.1, os mesmos três)
 MENOS IA: o Revisor automático arruma textos, fórmulas e assuntos com regras. A IA só recebe as questões em dúvida. Sem cota, as regras continuam trabalhando.
